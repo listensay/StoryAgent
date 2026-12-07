@@ -33,7 +33,7 @@ function declarations(protocol: Protocol) {
   }
 }
 
-// Non-streaming tool turns keep signed thinking, provider-specific reasoning fields and
+// Tool turns keep signed thinking, provider-specific reasoning fields and
 // Responses output items intact. Never rebuild an assistant turn from just its calls.
 export function readToolTurn(protocol: Protocol, data: Json): ToolTurn | undefined {
   let assistant: Json[], calls: Call[];
@@ -100,9 +100,7 @@ export class ToolConversation {
     if (!decide && !history.length) return base;
     const body: Json = { ...base.body, tools: declarations(protocol) };
     const mode = decide ? 'auto' : 'none';
-    let url = base.url;
-    if (protocol !== 'gemini') body.stream = !decide;
-    if (decide && (protocol === 'chat' || protocol === 'responses')) delete body.stream_options;
+    if (protocol !== 'gemini') body.stream = true;
     switch (protocol) {
       case 'chat': {
         const [system, ...user] = body.messages;
@@ -129,14 +127,11 @@ export class ToolConversation {
       case 'gemini':
         body.contents = [...body.contents, ...history];
         if ('candidateCount' in body.generationConfig) body.generationConfig = { ...body.generationConfig, candidateCount: 1 };
-        if (decide) {
-          url = url.replace(/:streamGenerateContent\?alt=sse$/, ':generateContent');
-          body.systemInstruction = { parts: [...body.systemInstruction.parts, { text: preparation }] };
-        }
+        if (decide) body.systemInstruction = { parts: [...body.systemInstruction.parts, { text: preparation }] };
         body.toolConfig = { ...body.toolConfig, functionCallingConfig: activationRequired ? { mode: 'ANY', allowedFunctionNames: ['activate_skill'] } : { mode: mode.toUpperCase() } };
         break;
     }
-    return { ...base, url, body };
+    return { ...base, body };
   }
   decisionRequest(activationRequired = false) {
     if (activationRequired ? this.activationRounds >= MAX_ACTIVATION_ROUNDS : this.rounds >= MAX_ROUNDS) return;

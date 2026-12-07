@@ -106,28 +106,35 @@ export function reasoningText(data: Json): string {
 function truncatedResponse(data: Json): boolean {
   return data.status === 'incomplete' || data.stop_reason === 'max_tokens' || !!data.choices?.some((c: Json) => c.finish_reason === 'length') || !!data.candidates?.some((c: Json) => c.finishReason === 'MAX_TOKENS');
 }
-export class StreamParser {
+function isSsePayload(raw: string) {
+  const trimmed = raw.trimStart();
+  return !trimmed.startsWith('{') && (trimmed.startsWith('data:') || raw.includes('\ndata:'));
+}
+function sseEventData(raw: string) {
+  return raw.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n').trim();
+}
+function isStreamTruncated(parsed: Json) {
+  return !!(parsed.choices?.some((c: Json) => c.finish_reason === 'length') || parsed.delta?.stop_reason === 'max_tokens' || parsed.candidates?.some((c: Json) => c.finishReason === 'MAX_TOKENS') || parsed.type === 'response.incomplete');
+}
+function isStreamCompleted(parsed: Json) {
+  return !!(parsed.choices?.some((c: Json) => c.finish_reason) || parsed.type === 'response.completed' || parsed.type === 'response.incomplete' || parsed.type === 'message_stop' || parsed.candidates?.some((c: Json) => c.finishReason));
+}
+class SseReader {
   private buffer = '';
-  text = '';
-  reasoning = '';
-  truncated = false;
   error: Error | undefined;
   completed = false;
-  constructor(private onText: (text: string) => void, private onReasoning?: (text: string) => void) {}
+  truncated = false;
+  constructor(private onData: (parsed: Json) => void) {}
   private event(raw: string) {
-    const data = raw.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n').trim();
+    const data = sseEventData(raw);
     if (data === '[DONE]') { this.completed = true; return; }
     if (!data) return;
     let parsed: Json;
     try { parsed = JSON.parse(data); } catch { this.error = new Error('模型返回了无效的流式数据'); return; }
     try {
-      let part = outputText(parsed);
-      if (parsed.type === 'response.completed' && !this.text) part = outputText(parsed.response ?? {});
-      if (part) { this.text += part; this.onText(this.text); }
-      const reasoning = reasoningText(parsed) || (parsed.type === 'response.completed' && !this.reasoning ? reasoningText(parsed.response ?? {}) : '');
-      if (reasoning) { this.reasoning += reasoning; this.onReasoning?.(this.reasoning); }
-      if (parsed.choices?.some((c: Json) => c.finish_reason === 'length') || parsed.delta?.stop_reason === 'max_tokens' || parsed.candidates?.some((c: Json) => c.finishReason === 'MAX_TOKENS') || parsed.type === 'response.incomplete') this.truncated = true;
-      if (parsed.choices?.some((c: Json) => c.finish_reason) || parsed.type === 'response.completed' || parsed.type === 'response.incomplete' || parsed.type === 'message_stop' || parsed.candidates?.some((c: Json) => c.finishReason)) this.completed = true;
+      this.onData(parsed);
+      if (isStreamTruncated(parsed)) this.truncated = true;
+      if (isStreamCompleted(parsed)) this.completed = true;
     } catch (error) { this.error = error instanceof Error ? error : new Error(String(error)); }
   }
   feed(chunk: string) {
@@ -135,25 +142,251 @@ export class StreamParser {
     let index: number;
     while ((index = this.buffer.indexOf('\n\n')) >= 0) { this.event(this.buffer.slice(0, index)); this.buffer = this.buffer.slice(index + 2); }
   }
+  flush() {
+    if (isSsePayload(this.buffer)) this.event(this.buffer);
+    this.buffer = '';
+  }
+}
+function mergeChatFields(target: Json, source: Json): boolean {
+  let progressed = false;
+  if (typeof source.role === 'string' && source.role) target.role = source.role;
+  for (const field of ['content', 'refusal', 'reasoning_content', 'reasoning'] as const) {
+    if (typeof source[field] === 'string' && source[field]) {
+      target[field] = (target[field] ?? '') + source[field];
+      progressed = true;
+    }
+  }
+  if (Array.isArray(source.reasoning_details) && source.reasoning_details.length) {
+    const details: Json[] = target.reasoning_details ??= [];
+    for (const item of source.reasoning_details) {
+      if (!item || typeof item !== 'object') continue;
+      const existing = typeof item.index === 'number' ? details.find(entry => entry.index === item.index && entry.type === item.type) : undefined;
+      if (existing && typeof item.text === 'string') existing.text = (existing.text ?? '') + item.text;
+      else details.push(structuredClone(item));
+    }
+    progressed = true;
+  }
+  return progressed;
+}
+class DecisionStreamParser {
+  private sse: SseReader;
+  private invalidToolJson = false;
+  private chatMessage: Json = { role: 'assistant', content: '' };
+  private chatCalls: Json[] = [];
+  private chatFinishReason: string | null = null;
+  private responsesItems: Json[] = [];
+  private responsesFinal: Json | undefined;
+  private anthropicBlocks: Json[] = [];
+  private anthropicInputs: string[] = [];
+  private anthropicStopReason: string | undefined;
+  private geminiParts: Json[] = [];
+  private geminiFinishReason: string | undefined;
+
+  constructor(private protocol: Provider['protocol'], private onProgress?: () => void) {
+    this.sse = new SseReader(parsed => this.handle(parsed));
+  }
+  private handle(parsed: Json) {
+    outputText(parsed); // Includes provider error and refusal checks.
+    let progressed = false;
+    switch (this.protocol) {
+      case 'chat': {
+        const choice = parsed.choices?.[0];
+        if (!choice) break;
+        if (choice.finish_reason) this.chatFinishReason = choice.finish_reason;
+        const delta = choice.delta ?? choice.message;
+        if (delta && mergeChatFields(this.chatMessage, delta)) progressed = true;
+        if (Array.isArray(delta?.tool_calls)) {
+          for (const tc of delta.tool_calls) {
+            const index = typeof tc.index === 'number' ? tc.index : tc.id ? this.chatCalls.length : Math.max(0, this.chatCalls.length - 1);
+            const entry = this.chatCalls[index] ??= { id: '', type: 'function', function: { name: '', arguments: '' } };
+            if (typeof tc.id === 'string' && tc.id) { entry.id = tc.id; progressed = true; }
+            if (typeof tc.type === 'string' && tc.type) entry.type = tc.type;
+            if (typeof tc.function?.name === 'string' && tc.function.name) { entry.function.name += tc.function.name; progressed = true; }
+            if (typeof tc.function?.arguments === 'string' && tc.function.arguments) { entry.function.arguments += tc.function.arguments; progressed = true; }
+          }
+        }
+        break;
+      }
+      case 'responses': {
+        switch (parsed.type) {
+          case 'response.output_item.added': {
+            const idx = typeof parsed.output_index === 'number' ? parsed.output_index : this.responsesItems.length;
+            if (parsed.item) this.responsesItems[idx] = structuredClone(parsed.item);
+            if (parsed.item?.type === 'function_call' && (parsed.item.name || parsed.item.call_id)) progressed = true;
+            break;
+          }
+          case 'response.output_text.delta':
+            if (typeof parsed.delta === 'string' && parsed.delta) {
+              progressed = true;
+              const idx = typeof parsed.output_index === 'number' ? parsed.output_index : Math.max(0, this.responsesItems.length - 1);
+              const item = this.responsesItems[idx] ??= { type: 'message', role: 'assistant', content: [] };
+              const content: Json[] = item.content ??= [];
+              const cIdx = typeof parsed.content_index === 'number' ? parsed.content_index : 0;
+              const part = content[cIdx] ??= { type: 'output_text', text: '' };
+              part.text = (part.text ?? '') + parsed.delta;
+            }
+            break;
+          case 'response.reasoning_summary_text.delta':
+            if (typeof parsed.delta === 'string' && parsed.delta) progressed = true;
+            break;
+          case 'response.function_call_arguments.delta':
+            if (typeof parsed.delta === 'string' && parsed.delta) {
+              progressed = true;
+              const item = typeof parsed.output_index === 'number' ? this.responsesItems[parsed.output_index] : [...this.responsesItems].reverse().find(x => x?.type === 'function_call');
+              if (item) item.arguments = (item.arguments ?? '') + parsed.delta;
+            }
+            break;
+          case 'response.output_item.done': {
+            const idx = typeof parsed.output_index === 'number' ? parsed.output_index : this.responsesItems.length;
+            if (parsed.item) this.responsesItems[idx] = structuredClone(parsed.item);
+            break;
+          }
+          case 'response.completed':
+          case 'response.incomplete':
+            this.responsesFinal = parsed.response;
+            if (parsed.response && (outputText(parsed.response) || reasoningText(parsed.response) || parsed.response.output?.some((o: Json) => o.type === 'function_call'))) progressed = true;
+            break;
+        }
+        break;
+      }
+      case 'anthropic': {
+        switch (parsed.type) {
+          case 'message_start':
+            if (parsed.message?.stop_reason) this.anthropicStopReason = parsed.message.stop_reason;
+            break;
+          case 'content_block_start': {
+            const idx = typeof parsed.index === 'number' ? parsed.index : this.anthropicBlocks.length;
+            this.anthropicBlocks[idx] = structuredClone(parsed.content_block);
+            this.anthropicInputs[idx] = '';
+            if (parsed.content_block?.text || parsed.content_block?.thinking || parsed.content_block?.type === 'tool_use') progressed = true;
+            break;
+          }
+          case 'content_block_delta': {
+            const d = parsed.delta;
+            if (!d) break;
+            const idx = typeof parsed.index === 'number' ? parsed.index : Math.max(0, this.anthropicBlocks.length - 1);
+            const block = this.anthropicBlocks[idx] ??= {
+              type: d.type === 'thinking_delta' || d.type === 'signature_delta' ? 'thinking' : d.type === 'input_json_delta' ? 'tool_use' : 'text',
+            };
+            if (d.type === 'text_delta' && typeof d.text === 'string' && d.text) { block.text = (block.text ?? '') + d.text; progressed = true; }
+            else if (d.type === 'thinking_delta' && typeof d.thinking === 'string' && d.thinking) { block.thinking = (block.thinking ?? '') + d.thinking; progressed = true; }
+            else if (d.type === 'signature_delta' && typeof d.signature === 'string' && d.signature) { block.signature = (block.signature ?? '') + d.signature; progressed = true; }
+            else if (d.type === 'input_json_delta' && typeof d.partial_json === 'string' && d.partial_json) { this.anthropicInputs[idx] = (this.anthropicInputs[idx] ?? '') + d.partial_json; progressed = true; }
+            break;
+          }
+          case 'content_block_stop': {
+            const idx = typeof parsed.index === 'number' ? parsed.index : this.anthropicBlocks.length - 1;
+            const block = this.anthropicBlocks[idx];
+            if (block?.type === 'tool_use' && this.anthropicInputs[idx]) {
+              try { block.input = JSON.parse(this.anthropicInputs[idx]); } catch { this.invalidToolJson = true; }
+            }
+            break;
+          }
+          case 'message_delta':
+            if (parsed.delta?.stop_reason) this.anthropicStopReason = parsed.delta.stop_reason;
+            break;
+        }
+        break;
+      }
+      case 'gemini': {
+        const candidate = parsed.candidates?.[0];
+        if (candidate?.finishReason) this.geminiFinishReason = candidate.finishReason;
+        for (const part of candidate?.content?.parts ?? []) {
+          if (part.text || part.functionCall) progressed = true;
+          const last = this.geminiParts[this.geminiParts.length - 1];
+          if (!part.functionCall && !part.thoughtSignature && typeof part.text === 'string' && last && !last.functionCall && !last.thoughtSignature && typeof last.text === 'string' && Boolean(last.thought) === Boolean(part.thought)) {
+            last.text += part.text;
+          } else {
+            this.geminiParts.push(structuredClone(part));
+          }
+        }
+        break;
+      }
+    }
+    if (progressed) this.onProgress?.();
+  }
+  private payload(): Json {
+    switch (this.protocol) {
+      case 'chat': {
+        const message: Json = { ...this.chatMessage };
+        if (this.chatCalls.length) {
+          message.tool_calls = this.chatCalls.filter(Boolean);
+          if (!message.content) message.content = null;
+        }
+        return { choices: [{ message, finish_reason: this.chatFinishReason }] };
+      }
+      case 'responses':
+        if (this.responsesFinal && Array.isArray(this.responsesFinal.output) && (this.responsesFinal.output.length || !this.responsesItems.length)) return this.responsesFinal;
+        return { status: this.sse.truncated ? 'incomplete' : (this.responsesFinal?.status ?? 'completed'), output: this.responsesItems.filter(Boolean) };
+      case 'anthropic': {
+        const content = this.anthropicBlocks.map((block, idx) => {
+          if (!block) return undefined;
+          if (block.type === 'tool_use' && this.anthropicInputs[idx] && (!block.input || !Object.keys(block.input).length)) {
+            try { return { ...block, input: JSON.parse(this.anthropicInputs[idx]) }; } catch { this.invalidToolJson = true; }
+          }
+          return block;
+        }).filter((block): block is Json => Boolean(block));
+        return { type: 'message', role: 'assistant', stop_reason: this.anthropicStopReason, content };
+      }
+      case 'gemini':
+        return { candidates: [{ content: { role: 'model', parts: this.geminiParts }, ...(this.geminiFinishReason ? { finishReason: this.geminiFinishReason } : {}) }] };
+    }
+  }
+  feed(chunk: string) { this.sse.feed(chunk); }
+  finish(raw: string): Json {
+    if (isSsePayload(raw)) {
+      const complete = new DecisionStreamParser(this.protocol);
+      complete.feed(raw);
+      return complete.finish('');
+    }
+    if (raw.trimStart().startsWith('{')) return JSON.parse(raw);
+    this.sse.flush();
+    if (this.sse.error) throw this.sse.error;
+    if (!this.sse.truncated && this.invalidToolJson) throw new Error('模型返回了无效的流式数据');
+    if (!this.sse.completed) throw new Error('生成连接中断，可继续生成');
+    return this.payload();
+  }
+}
+export class StreamParser {
+  private sse: SseReader;
+  text = '';
+  reasoning = '';
+  truncated = false;
+  error: Error | undefined;
+  completed = false;
+  constructor(private onText: (text: string) => void, private onReasoning?: (text: string) => void) {
+    this.sse = new SseReader(parsed => {
+      let part = outputText(parsed);
+      const completedPayload = parsed.type === 'response.completed' || parsed.type === 'response.incomplete';
+      if (completedPayload && !this.text) part = outputText(parsed.response ?? {});
+      if (part) { this.text += part; this.onText(this.text); }
+      const reasoning = reasoningText(parsed) || (completedPayload && !this.reasoning ? reasoningText(parsed.response ?? {}) : '');
+      if (reasoning) { this.reasoning += reasoning; this.onReasoning?.(this.reasoning); }
+    });
+  }
+  feed(chunk: string) { this.sse.feed(chunk); }
   finish(raw: string) {
     // The final response is authoritative: WebView chunk events can arrive
     // after the invoke result, leaving the live preview short of the final SSE.
-    if (raw.trim().startsWith('data:') || raw.includes('\ndata:')) {
+    if (isSsePayload(raw)) {
       const complete = new StreamParser(() => {});
       complete.feed(raw);
       let failure: unknown;
       try { complete.finish(''); } catch (error) { failure = error; }
       const changed = this.text !== complete.text;
       const reasoningChanged = this.reasoning !== complete.reasoning;
-      this.buffer = ''; this.text = complete.text; this.error = complete.error;
+      this.text = complete.text; this.error = complete.error;
       this.reasoning = complete.reasoning;
       this.completed = complete.completed; this.truncated = complete.truncated;
       if (changed && this.text) this.onText(this.text);
       if (reasoningChanged) this.onReasoning?.(this.reasoning);
       if (failure) throw failure;
     }
-    if (this.buffer.trim().startsWith('data:') || this.buffer.includes('\ndata:')) this.event(this.buffer);
-    if (!this.text && raw.trim().startsWith('{')) {
+    this.sse.flush();
+    this.error ??= this.sse.error;
+    this.completed ||= this.sse.completed;
+    this.truncated ||= this.sse.truncated;
+    if (!this.text && raw.trimStart().startsWith('{')) {
       try { const data = JSON.parse(raw); this.text = outputText(data); this.reasoning = reasoningText(data); this.completed = true; this.truncated = truncatedResponse(data); if (this.text) this.onText(this.text); if (this.reasoning) this.onReasoning?.(this.reasoning); } catch (e) { this.error = e instanceof Error ? e : new Error(String(e)); }
     }
     if (this.error) throw this.error;
@@ -194,9 +427,14 @@ export async function generate(provider: Provider, config: AIConfig, system: str
         const decision = conversation.decisionRequest(pending().length > 0);
         if (!decision) break;
         const reply = await withAIRetry<{ text: string } | { turn?: ToolTurn }>(provider, signal, async () => {
-          const { text: raw } = await send(decision);
+          const parser = new DecisionStreamParser(provider.protocol, () => progress?.());
+          let active = true;
+          let raw: string;
+          try {
+            ({ text: raw } = await send(decision, chunk => { if (active && !signal.aborted) parser.feed(chunk); }));
+          } finally { active = false; }
           signal.throwIfAborted();
-          const data = JSON.parse(raw), text = outputText(data); // Includes refusal and provider error checks.
+          const data = parser.finish(raw), text = outputText(data); // Includes refusal and provider error checks.
           const turn = readToolTurn(provider.protocol, data);
           if (!turn) {
             requireActivation('模型未调用激活工具或未读完入口，请重试或更换支持工具调用的模型');
