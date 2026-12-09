@@ -33,6 +33,15 @@ function mount() { renderToStaticMarkup(<Probe />); return store; }
 beforeEach(() => {
   vi.useFakeTimers(); vi.clearAllMocks(); harness.effects = []; harness.updates = []; cleanups = [];
   const state = emptyWorkspace(), project = newProject('保存测试', 'long');
+  project.genre = '悬疑';
+  project.theme = '真相与代价';
+  project.audience = '悬疑读者';
+  project.synopsis = '雨夜敲门引发的旧案调查。';
+  project.outline = '主角顺着线索查明当年真相。';
+  project.notes = [
+    { id: 'world-1', kind: 'world', title: '雨夜旧城', body: '常年阴雨的临江旧城区。', chapterId: '', status: 'confirmed' },
+    { id: 'char-1', kind: 'character', title: '林舟', body: '调查旧案的主角。', chapterId: '', status: 'confirmed' },
+  ];
   project.chapters[0].content = '林舟推开房门。'; project.chapters.push({ ...newChapter('第二章'), content: '门外落着雨。' });
   state.projects = [project]; state.activeProjectId = project.id;
   state.providers = [{ id: 'test', name: '测试服务', protocol: 'chat', baseUrl: 'http://localhost:9999/v1', hasKey: true, models: ['test-model'], enabled: true, maxRetries: 0, advanced: defaultAdvanced() }];

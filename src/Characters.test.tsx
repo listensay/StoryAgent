@@ -17,7 +17,7 @@ describe('人物档案与世界设定页面', () => {
   const render = (element: React.ReactNode) => renderToStaticMarkup(<MantineProvider>{element}</MantineProvider>);
   it('创作准备只显示小说信息', () => {
     const html = render(<Knowledge project={project} store={store} mode="details" onSettings={vi.fn()} />);
-    expect(html).toContain('小说信息');
+    for (const text of ['书名', '题材', '目标字数', '主题', '简介', '测试小说']) expect(html).toContain(text);
     for (const text of ['参考记录', '调查资料', '添加人物', '人物关系图', '林舟', '世界设定', '记忆规则']) expect(html).not.toContain(text);
   });
   it('独立人物页显示档案摘要与关系图入口，世界页只显示设定', () => {
