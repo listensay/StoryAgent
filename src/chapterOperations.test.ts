@@ -9,7 +9,7 @@ function setup() {
   state.projects.push(project);
   state.jobs.push(createJob(project, 'draft', null, '1', '当前创作任务'));
   const note = (id: string, kind: Note['kind'], chapterId: string): Note => ({ id, kind, chapterId, title: id, body: '内容', status: 'confirmed' });
-  project.notes = [note('fact', 'fact', '1'), note('scene', 'scene', '1'), note('reference', 'reference', '1'), note('other-fact', 'fact', '2')];
+  project.notes = [note('fact', 'fact', '1'), note('scene', 'scene', '1'), note('branch', 'branch', '1'), note('other-fact', 'fact', '2')];
   return { state, project };
 }
 

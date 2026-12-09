@@ -18,7 +18,7 @@ export function Training({ store, onSettings, focusJobId }: { store: Store; onSe
   const [skillId, setSkillId] = useState(focusSkillId ?? '');
   const skill = skills.find(s => s.id === skillId);
   useEffect(() => { setSkillId(focusSkillId ?? ''); }, [focusJobId, focusSkillId]);
-  return <div className="page"><Stack gap="lg" style={{ flex: 1 }}><Title order={2}>Skill 训练营</Title>{skill ? <>
+  return <div className="page"><Stack gap="lg" style={{ flex: 1 }}>{skill ? <>
     <Group justify="space-between"><Title order={3}>{skill.name}</Title><Button onClick={() => setSkillId('')}>返回 Skill 列表</Button></Group>
     <SkillTraining key={skill.id} skill={skill} store={store} onSettings={onSettings} focusJobId={focusJobId} />
   </> : !skills.length ? <EmptyState>暂无可训练的 Skill</EmptyState> : <Paper p={0} style={{ overflow: 'hidden' }}><Stack gap={0}>

@@ -16,7 +16,7 @@ export const now = () => new Date().toISOString();
 export const taskNames = { revise: '小说 AI', draft: '起草', continue: '续写', rewrite: '改写', review: '审稿', plan: '故事规划', memory: '提取记忆', scan: '扫榜选题', analyze: '拆文', style: '提取 Skill', prepare: '完善创作准备', summary: '生成摘要', train: 'Skill 训练', collect: '采集正文' } as const;
 export type TaskKind = keyof typeof taskNames;
 export const chapterWritingKinds: readonly TaskKind[] = ['draft', 'continue', 'rewrite', 'review', 'plan'];
-export const noteNames = { character: '人物', relation: '人物关系', world: '世界设定', volume: '卷纲', scene: '场景', branch: '情节分支', fact: '正文事实', state: '人物状态', timeline: '时间线', foreshadow: '伏笔', knowledge: '知情状态', reference: '参考资料' } as const;
+export const noteNames = { character: '人物', relation: '人物关系', world: '世界设定', volume: '卷纲', scene: '场景', branch: '情节分支', fact: '正文事实', state: '人物状态', timeline: '时间线', foreshadow: '伏笔', knowledge: '知情状态' } as const;
 export type NoteKind = keyof typeof noteNames;
 const taskSchema = z.enum(Object.keys(taskNames) as [TaskKind, ...TaskKind[]]);
 const noteSchema = z.object({ id: z.string(), kind: z.enum(Object.keys(noteNames) as [NoteKind, ...NoteKind[]]), title: z.string(), body: z.string(), chapterId: z.string().default(''), status: z.enum(['confirmed', 'planned', 'reference']).default('planned'), relation: z.object({ sourceId: z.string(), targetId: z.string() }).optional(), graphPosition: z.object({ x: z.number().finite(), y: z.number().finite() }).optional() });
@@ -120,8 +120,40 @@ function splitLegacyWritingJob(job: Job): Job[] {
       clearedChatChapterIds: job.clearedChatChapterIds?.filter(id => id === chapterId) };
   });
 }
+function stripReferenceNotes(input: unknown) {
+  if (!input || typeof input !== 'object') return;
+  type LegacyNote = { id?: string; kind?: string };
+  type LegacyProject = { notes?: LegacyNote[]; chapters?: Array<{ materialIds?: string[] }> };
+  const data = input as {
+    projects?: LegacyProject[];
+    deletedProjects?: Array<{ project?: LegacyProject }>;
+    deletedChapters?: Array<{ notes?: LegacyNote[]; linkedNoteIds?: string[] }>;
+  };
+  const removedIds = new Set<string>();
+  const cleanProject = (project?: LegacyProject) => {
+    if (!project?.notes) return;
+    const removed = new Set(project.notes.filter(note => note?.kind === 'reference' && typeof note.id === 'string').map(note => note.id!));
+    for (const id of removed) removedIds.add(id);
+    project.notes = project.notes.filter(note => note?.kind !== 'reference');
+    if (removed.size && project.chapters) {
+      for (const chapter of project.chapters) {
+        if (chapter.materialIds) chapter.materialIds = chapter.materialIds.filter(id => !removed.has(id));
+      }
+    }
+  };
+  for (const project of data.projects ?? []) cleanProject(project);
+  for (const item of data.deletedProjects ?? []) cleanProject(item?.project);
+  for (const item of data.deletedChapters ?? []) {
+    if (item?.notes) {
+      for (const note of item.notes) if (note?.kind === 'reference' && typeof note.id === 'string') removedIds.add(note.id);
+      item.notes = item.notes.filter(note => note?.kind !== 'reference');
+    }
+    if (item?.linkedNoteIds && removedIds.size) item.linkedNoteIds = item.linkedNoteIds.filter(id => !removedIds.has(id));
+  }
+}
 export function parseWorkspace(raw: string): Workspace {
   let input = JSON.parse(raw);
+  stripReferenceNotes(input);
   // Existing training history remains readable; every resumed evaluation is manual.
   for (const job of input?.jobs ?? []) if (job.training) {
     job.training.judge = 'human';

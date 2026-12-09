@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { createJob, emptyWorkspace, isChapterWritingJob, normalizeAISelection, now, resolveAI, taskNames, uid, validateAI, type AISelection, type Chapter, type Job, type Note, type Skill, type TaskKind, type TrainingAnnotation, type TrainingScore, type Workspace } from './domain';
+import { createJob, emptyWorkspace, isChapterWritingJob, normalizeAISelection, now, resolveAI, taskNames, uid, validateAI, type AISelection, type Chapter, type Job, type Skill, type TaskKind, type TrainingAnnotation, type TrainingScore, type Workspace } from './domain';
 import { normalizeImageSelection } from './coverData';
 import { hasActiveRequests, loadWorkspace, refreshCredentials, saveWorkspace } from './platform';
 import { generate } from './ai';
@@ -602,9 +602,8 @@ export function useWorkspace() {
           finishAutomaticStep(s, job, step);
         } else if (job.kind === 'style') {
           finishAutomaticStep(s, job, step);
-        } else if (project) {
-          const note: Note = { id: uid(), kind: 'reference', title: `${taskNames[job.kind]} · ${step.title}`, body: step.output, status: 'reference', chapterId: step.chapterId };
-          project.notes.push(note);
+        } else if (job.kind === 'review') {
+          throw new Error('审稿结果无需保存为参考记录');
         } else {
           s.references.unshift({ id: uid(), title: `${taskNames[job.kind]} · ${job.sourceTitle}`, source: job.sourceId, kind: 'text', content: step.output, createdAt: now() });
         }

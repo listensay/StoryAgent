@@ -51,7 +51,7 @@ describe('小说 AI 联动更新', () => {
     expect(novelSnapshot(restored.projects[0])).toBe(novelSnapshot(original));
     expect(restored.projects[0]).not.toHaveProperty('removedChapters');
   });
-  it.each(['content', 'summary', 'versions', 'memoryHash', 'fact', 'state', 'timeline', 'foreshadow', 'knowledge', 'reference'] as const)('保护章节已有的正文、历史和关联记录：%s', kind => {
+  it.each(['content', 'summary', 'versions', 'memoryHash', 'fact', 'state', 'timeline', 'foreshadow', 'knowledge'] as const)('保护章节已有的正文、历史和关联记录：%s', kind => {
     const { project } = setup();
     const chapter = newChapter('受保护章节');
     project.chapters.push(chapter);

@@ -49,7 +49,7 @@ export function WritingResult({ job, chapterId, project, store, onLocate }: { jo
         <Group gap="xs">{step?.output && <><Text size="sm" c="dimmed">{wordCount(step.output).toLocaleString()} 字</Text><IconButton icon={Copy} label="复制生成结果" onClick={() => void copy()} /></>}{canCompare && <IconButton icon={GitCompare} label="对比生成稿" onClick={() => setCompareId(step.id)} />}</Group>
         <Group gap="xs">{generating ? <Button icon={Pause} onClick={() => store.stop(job.id)}>停止</Button> : <>{['paused', 'failed'].includes(job.status) && <><IconButton icon={Settings2} label="任务 AI 设置" onClick={() => setAIOpen(true)} /><Button icon={Play} onClick={() => store.resumeJob(job.id)}>继续生成</Button><Button icon={RefreshCw} onClick={() => store.resumeJob(job.id, true)}>重试当前步骤</Button></>}<IconButton icon={Trash2} label="删除任务" onClick={() => store.update(state => { state.jobs = state.jobs.filter(item => item.id !== job.id); })} /></>}
           {step?.paragraphAdoption && <Button onClick={() => setRecordOpen(true)}>采用记录</Button>}
-          {canAccept && <Button primary icon={Check} onClick={() => manuscript ? setReviewOpen(true) : store.accept(job.id, step.id)}>{manuscript ? remaining ? '采用剩余段落' : '逐段采用' : job.kind === 'review' ? '保存参考' : '采用'}</Button>}
+          {canAccept && job.kind !== 'review' && <Button primary icon={Check} onClick={() => manuscript ? setReviewOpen(true) : store.accept(job.id, step.id)}>{manuscript ? remaining ? '采用剩余段落' : '逐段采用' : '采用'}</Button>}
         </Group>
       </Group>
     </Stack>

@@ -25,7 +25,7 @@ export function Knowledge({ project, store, mode, onSettings, focusJobId, onOpen
   const [detail, setDetail] = useState<{ kind: 'outline' | 'note' | 'chapter'; id?: string }>();
   const [coverOpen, setCoverOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const kinds: NoteKind[] = mode === 'world' ? ['world'] : mode === 'details' ? ['reference'] : mode === 'outline' ? ['volume', 'scene', 'branch'] : ['fact', 'state', 'timeline', 'foreshadow', 'knowledge'];
+  const kinds: NoteKind[] = mode === 'world' ? ['world'] : mode === 'outline' ? ['volume', 'scene', 'branch'] : ['fact', 'state', 'timeline', 'foreshadow', 'knowledge'];
   const patch = (data: Partial<Project>) => store.update(s => { const p = s.projects.find(p => p.id === project.id)!; Object.assign(p, data); p.updatedAt = now(); });
   const uploadCover = async () => {
     if (uploading) return;
@@ -42,9 +42,7 @@ export function Knowledge({ project, store, mode, onSettings, focusJobId, onOpen
   const detailChapter = detail?.kind === 'chapter' ? project.chapters.find(chapter => chapter.id === detail.id) : undefined;
   return <div className="page knowledge-page">
     {mode === 'details' && <>
-      <Title order={2}>创作准备</Title>
       <Paper component="section" className="surface"><Stack gap="lg">
-        <Title order={3}>小说信息</Title>
         <div className="novel-information"><Stack gap="md" align="center"><ProjectCover source={project.cover} title={project.title} /><Stack gap="sm" w="100%"><Button icon={Upload} disabled={uploading} onClick={() => void uploadCover()}>{uploading ? '上传中…' : '上传封面'}</Button><Button icon={Sparkles} onClick={() => setCoverOpen(true)}>生成封面</Button></Stack></Stack><Stack gap="lg">
         <TextInput label={preparationFields.title} required value={project.title} onChange={e => patch({ title: e.target.value })} />
         <Group align="flex-start" gap="lg">
@@ -65,15 +63,13 @@ export function Knowledge({ project, store, mode, onSettings, focusJobId, onOpen
         </Stack></div>
       </Stack></Paper>
     </>}
-    {mode === 'world' && <Title order={2}>世界设定</Title>}
     {mode === 'outline' && <Paper component="section" className="surface"><Stack gap="lg">
-      <Title order={2}>故事总纲</Title>
       <ContentCard title="故事总纲" body={project.outline} onClick={() => { setOutlineEditing(false); setDetail({ kind: 'outline' }); }} />
       <Title order={3}>章节计划</Title><SimpleGrid cols={{ base: 1, sm: 2, lg: 5 }} spacing="lg">{project.chapters.map(c => <ContentCard key={c.id} title={c.title} body={c.plan} onClick={() => setDetail({ kind: 'chapter', id: c.id })} />)}</SimpleGrid>{!project.chapters.length && <EmptyState>暂无章节计划</EmptyState>}
     </Stack></Paper>}
-    {mode === 'memory' ? <MemoryPanel project={project} store={store} onOpenChapter={onOpenChapter} /> : <Stack component="section" gap="lg" style={{ flex: 1 }}>
-      <Group justify="space-between">{mode === 'world' || mode === 'details' ? <Title order={3}>{mode === 'world' ? '设定记录' : '参考记录'}</Title> : <OptionTabs label="记录类型" value={filter || 'all'} onChange={v => setFilter(v === 'all' ? '' : v)} options={[{ value: 'all', label: '全部' }, ...kinds.map(kind => ({ value: kind, label: noteNames[kind] }))]} />}<Button primary icon={Plus} onClick={add}>{mode === 'outline' ? '添加计划' : mode === 'details' ? '添加参考' : '添加设定'}</Button></Group>
-      <SimpleGrid cols={mode === 'outline' ? { base: 1, sm: 2, lg: 5 } : { base: 1, sm: 2, lg: 3, xl: 4 }} spacing="lg">{notes.map(n => <ContentCard key={n.id} title={n.title} body={n.body} badges={<>{mode !== 'world' && <Badge>{noteNames[n.kind]}</Badge>}<Badge color={n.status === 'confirmed' ? 'green' : n.status === 'planned' ? 'story' : 'gray'}>{n.status === 'confirmed' ? '已确认' : n.status === 'planned' ? '计划' : '参考'}</Badge></>} meta={n.chapterId ? project.chapters.find(c => c.id === n.chapterId)?.title : undefined} onClick={() => setDetail({ kind: 'note', id: n.id })} footer={<><Button aria-label={`编辑${n.title}`} onClick={() => editNote(n)}>编辑</Button><IconButton icon={Trash2} label={`删除${n.title}`} onClick={() => setRemove(n)} /></>} />)}</SimpleGrid>{!notes.length && <EmptyState>暂无{mode === 'outline' ? '计划' : mode === 'details' ? '参考记录' : '设定'}</EmptyState>}
+    {mode === 'memory' ? <MemoryPanel project={project} store={store} onOpenChapter={onOpenChapter} /> : mode !== 'details' && <Stack component="section" gap="lg" style={{ flex: 1 }}>
+      <Group justify="space-between">{mode === 'world' ? <Title order={3}>设定记录</Title> : <OptionTabs label="记录类型" value={filter || 'all'} onChange={v => setFilter(v === 'all' ? '' : v)} options={[{ value: 'all', label: '全部' }, ...kinds.map(kind => ({ value: kind, label: noteNames[kind] }))]} />}<Button primary icon={Plus} onClick={add}>{mode === 'outline' ? '添加计划' : '添加设定'}</Button></Group>
+      <SimpleGrid cols={mode === 'outline' ? { base: 1, sm: 2, lg: 5 } : { base: 1, sm: 2, lg: 3, xl: 4 }} spacing="lg">{notes.map(n => <ContentCard key={n.id} title={n.title} body={n.body} badges={<>{mode !== 'world' && <Badge>{noteNames[n.kind]}</Badge>}<Badge color={n.status === 'confirmed' ? 'green' : n.status === 'planned' ? 'story' : 'gray'}>{n.status === 'confirmed' ? '已确认' : n.status === 'planned' ? '计划' : '参考'}</Badge></>} meta={n.chapterId ? project.chapters.find(c => c.id === n.chapterId)?.title : undefined} onClick={() => setDetail({ kind: 'note', id: n.id })} footer={<><Button aria-label={`编辑${n.title}`} onClick={() => editNote(n)}>编辑</Button><IconButton icon={Trash2} label={`删除${n.title}`} onClick={() => setRemove(n)} /></>} />)}</SimpleGrid>{!notes.length && <EmptyState>暂无{mode === 'outline' ? '计划' : '设定'}</EmptyState>}
     </Stack>}
     {mode !== 'world' && store.state.jobs.filter(j => !j.creationTask && !j.planningChat && j.projectId === project.id && j.kind === (mode === 'outline' ? 'plan' : mode === 'memory' ? 'memory' : 'prepare')).reverse().map(j => <JobCard focused={j.id === focusJobId} key={j.id} job={j} store={store} />)}
     {mode === 'outline' && <PlanningChat project={project} store={store} opened={aiOpen} onClose={() => setAIOpen(false)} onSettings={onSettings} />}

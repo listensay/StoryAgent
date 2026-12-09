@@ -12,14 +12,13 @@ describe('人物档案与世界设定页面', () => {
   project.notes = [
     { id: 'person', kind: 'character', title: '林舟', body: formatCharacterProfile({ fields: { 身份: '记忆修复师', 人生目标: '寻找亲人' }, extra: '' }, '林舟') },
     { id: 'world', kind: 'world', title: '记忆规则', body: '修复记忆的代价' },
-    { id: 'ref', kind: 'reference', title: '调查资料', body: '参考记录' },
   ].map(note => ({ ...note, status: 'confirmed', chapterId: '' })) as Note[];
   const store = { state, update: vi.fn(), notify: vi.fn() } as unknown as Store;
   const render = (element: React.ReactNode) => renderToStaticMarkup(<MantineProvider>{element}</MantineProvider>);
-  it('创作准备只显示小说信息与参考记录', () => {
+  it('创作准备只显示小说信息', () => {
     const html = render(<Knowledge project={project} store={store} mode="details" onSettings={vi.fn()} />);
-    expect(html).toContain('调查资料');
-    for (const text of ['添加人物', '人物关系图', '林舟', '世界设定', '记忆规则']) expect(html).not.toContain(text);
+    expect(html).toContain('小说信息');
+    for (const text of ['参考记录', '调查资料', '添加人物', '人物关系图', '林舟', '世界设定', '记忆规则']) expect(html).not.toContain(text);
   });
   it('独立人物页显示档案摘要与关系图入口，世界页只显示设定', () => {
     const html = render(<Characters project={project} store={store} />);
