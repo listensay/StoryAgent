@@ -2,7 +2,7 @@ import { Accordion, Drawer, Group, Loader, Menu, MultiSelect, NavLink, ScrollAre
 import { useMediaQuery } from '@mantine/hooks';
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, BookOpen, Copy, FileText, History, List, Plus, Save, Sparkles, Trash2, X } from '../icons';
-import { type Project, type TaskKind, type Chapter, chapterWritingKinds, editChapter, newChapter, noteNames, now, snapshot, taskNames, uid, wordCount } from '../domain';
+import { type Project, type TaskKind, type Chapter, chapterWritingKinds, editChapter, isChapterWritingJob, newChapter, noteNames, now, snapshot, taskNames, uid, wordCount } from '../domain';
 import { NumberInput, TextInput, Textarea, UnstyledButton, Title, Button, Confirm, Diff, Empty, EmptyState, IconButton, ModalPresence, Modal, OptionTabs } from '../components';
 import { type Store } from '../useWorkspace';
 import { WritingResult } from '../WritingResult';
@@ -25,7 +25,7 @@ const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 
 type Props = { project: Project; store: Store; onSettings: () => void; focusChapterId?: string; focusJobId?: string; focusRange?: TextSelection };
 export function Writing({ project, store, onSettings, focusChapterId, focusJobId, focusRange }: Props) {
-  const jobs = store.state.jobs.filter(j => !j.creationTask && !j.planningChat && j.projectId === project.id && chapterWritingKinds.includes(j.kind));
+  const jobs = store.state.jobs.filter(j => j.projectId === project.id && isChapterWritingJob(j));
   const initialJob = jobs.find(job => job.id === focusJobId) ?? jobs[0];
   const [chapterId, setChapterId] = useState(() => [focusChapterId, focusJobId ? initialJob?.steps[0]?.chapterId : undefined, project.writingChapterId, ...(initialJob?.steps.map(s => s.chapterId) ?? [])].find(id => project.chapters.some(c => c.id === id)) ?? project.chapters[project.chapters.length - 1]?.id ?? '');
   const chapter = project.chapters.find(c => c.id === chapterId) ?? project.chapters[project.chapters.length - 1];

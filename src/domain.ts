@@ -100,9 +100,12 @@ export const builtinSkills = [
   builtin('Skill 提炼', '提取叙事机制与表达规则', ['style'], '提取可执行的叙事机制：开篇钩子、人物欲望、冲突升级、信息差、情绪回报、反转、章节节奏、叙述视角、句法与对话。区分通用规律和题材适用条件，给出步骤、自检和反例。不得包含原作人物、专有设定、原文句子或特定章节答案。'),
 ];
 export const emptyWorkspace = (): Workspace => ({ schemaVersion: 2, proxy: defaultProxySettings(), projects: [], providers: [], imageProviders: [], imageSelection: { providerId: '', model: '' }, coverOptions: defaultCoverOptions(), aiSelection: newAISelection(), skills: structuredClone(builtinSkills), styles: [], references: [], articleRules: structuredClone(defaultArticleRules), articleRulesRevision: 1, bookSearchHistory: [], jobs: [], activeProjectId: '', updatedAt: now() });
+export function isChapterWritingJob(job: Job) {
+  return chapterWritingKinds.includes(job.kind) && !job.creationTask && !job.planningChat && job.steps.some(step => !!step.chapterId);
+}
 // Keep old range jobs usable without letting resume, retry or delete act on another chapter.
 function splitLegacyWritingJob(job: Job): Job[] {
-  if (!chapterWritingKinds.includes(job.kind) || job.creationTask || job.planningChat) return [job];
+  if (!isChapterWritingJob(job)) return [job];
   const groups = new Map<string, JobStep[]>();
   for (const step of job.steps) {
     const group = groups.get(step.chapterId);

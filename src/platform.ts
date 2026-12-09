@@ -24,7 +24,7 @@ export async function loadWorkspace(): Promise<Workspace> {
 export async function refreshCredentials(state: Workspace) {
   await Promise.all([...state.providers, ...state.imageProviders].map(async p => {
     try { p.hasKey = await invoke<boolean>('credential_exists', { id: p.id }); }
-    catch { /* A locked keychain does not mean the saved credential was removed. */ }
+    catch { /* Preserve the last known state if the database check fails. */ }
   }));
 }
 let saveQueue = Promise.resolve();
@@ -35,6 +35,9 @@ export function saveWorkspace(state: Workspace, checkpoint = false): Promise<voi
 }
 export const listWorkspaceBackups = () => invoke<number[]>('list_workspace_backups');
 export async function readWorkspaceBackup(id: number) { return parseWorkspace(await invoke<string>('read_workspace_backup', { id })); }
+export function readCredential(id: string): Promise<string | null> {
+  return invoke('read_credential', { id });
+}
 export async function saveCredential(id: string, key: string) {
   await invoke('save_credential', { id, secret: key });
 }

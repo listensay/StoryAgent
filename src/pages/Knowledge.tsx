@@ -14,6 +14,7 @@ import { pickCover } from '../platform';
 import { imageDataUrl, validateCoverImage } from '../coverData';
 import { MemoryPanel } from '../MemoryPanel';
 import type { OpenChapter } from '../memory';
+import { genreTags, preparationFields } from '../writingRequirements';
 
 export function Knowledge({ project, store, mode, onSettings, focusJobId, onOpenChapter }: { project: Project; store: Store; onSettings: () => void; mode: 'details' | 'world' | 'outline' | 'memory'; focusJobId?: string; onOpenChapter?: OpenChapter }) {
   const [editing, setEditing] = useState<Note>();
@@ -44,10 +45,22 @@ export function Knowledge({ project, store, mode, onSettings, focusJobId, onOpen
       <Title order={2}>创作准备</Title>
       <Paper component="section" className="surface"><Stack gap="lg">
         <Title order={3}>小说信息</Title>
-        <div className="novel-information"><Stack gap="md" align="center"><ProjectCover source={project.cover} title={project.title} /><Stack gap="sm" w="100%"><Button icon={Upload} disabled={uploading} onClick={() => void uploadCover()}>{uploading ? '上传中…' : '上传封面'}</Button><Button icon={Sparkles} onClick={() => setCoverOpen(true)}>生成封面</Button></Stack></Stack><Stack gap="lg"><TextInput label="书名" required value={project.title} onChange={e => patch({ title: e.target.value })} />
-        <Group align="flex-start" gap="lg"><TagsInput label="题材" required placeholder="添加题材" value={project.genre.split(/[、，,；;\n]+/).map(value => value.trim()).filter(Boolean)} onChange={values => patch({ genre: values.join('、') })} splitChars={['、', '，', ',', '；', ';']} w={320} maw="100%" /><Stack gap={0} w={140} maw="100%"><Select label="形式" value={project.form} onChange={v => patch({ form: v as Project['form'] })} options={[{ value: 'long', label: '长篇' }, { value: 'short', label: '短篇' }]} /></Stack><NumberInput label="目标字数" required min={1} allowDecimal={false} thousandSeparator value={project.targetWords} onChange={value => patch({ targetWords: Math.max(0, Number(value)) })} w={200} maw="100%" /></Group>
-        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg"><Textarea label="主题" autosize minRows={3} maxRows={6} value={project.theme} onChange={e => patch({ theme: e.target.value })} /><Textarea label="读者定位" autosize minRows={3} maxRows={6} value={project.audience} onChange={e => patch({ audience: e.target.value })} /></SimpleGrid>
-        <Textarea label="简介" autosize minRows={5} maxRows={12} value={project.synopsis} onChange={e => patch({ synopsis: e.target.value })} />
+        <div className="novel-information"><Stack gap="md" align="center"><ProjectCover source={project.cover} title={project.title} /><Stack gap="sm" w="100%"><Button icon={Upload} disabled={uploading} onClick={() => void uploadCover()}>{uploading ? '上传中…' : '上传封面'}</Button><Button icon={Sparkles} onClick={() => setCoverOpen(true)}>生成封面</Button></Stack></Stack><Stack gap="lg">
+        <TextInput label={preparationFields.title} required value={project.title} onChange={e => patch({ title: e.target.value })} />
+        <Group align="flex-start" gap="lg">
+          <TagsInput label={preparationFields.genre} required placeholder="添加题材" value={genreTags(project.genre)} onChange={values => patch({ genre: values.join('、') })} splitChars={['、', '，', ',', '；', ';']} w={320} maw="100%" />
+          <Stack gap={0} w={140} maw="100%"><Select label={preparationFields.form} required value={project.form} onChange={v => patch({ form: v as Project['form'] })} options={[{ value: 'long', label: '长篇' }, { value: 'short', label: '短篇' }]} /></Stack>
+          <NumberInput label={preparationFields.targetWords} required min={1} allowNegative={false} allowDecimal={false} thousandSeparator w={200} maw="100%"
+            value={project.targetWords || ''} onChange={value => {
+              const words = Number(value);
+              patch({ targetWords: Number.isInteger(words) && words > 0 ? words : 0 });
+            }} />
+        </Group>
+        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
+          <Textarea label={preparationFields.theme} required autosize minRows={3} maxRows={6} value={project.theme} onChange={e => patch({ theme: e.target.value })} />
+          <Textarea label={preparationFields.audience} required autosize minRows={3} maxRows={6} value={project.audience} onChange={e => patch({ audience: e.target.value })} />
+        </SimpleGrid>
+        <Textarea label={preparationFields.synopsis} required autosize minRows={5} maxRows={12} value={project.synopsis} onChange={e => patch({ synopsis: e.target.value })} />
         <Group align="flex-start" gap="lg"><MultiSelect label="参考资料" placeholder="选择参考资料" value={project.referenceIds} onChange={referenceIds => patch({ referenceIds })} data={store.state.references.map(r => ({ value: r.id, label: r.title }))} searchable clearable nothingFoundMessage="暂无资料" w={300} maw="100%" /><MultiSelect label="创作 Skill" placeholder="选择 Skill" value={project.skillIds} onChange={skillIds => patch({ skillIds })} data={[...store.state.skills.filter(s => !s.builtin || project.skillIds.includes(s.id)), ...(project.skillPins ?? []).filter(pin => !store.state.skills.some(s => s.id === pin.id))].map(s => ({ value: s.id, label: s.name }))} searchable clearable nothingFoundMessage="暂无 Skill" w={300} maw="100%" /></Group>
         </Stack></div>
       </Stack></Paper>

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { AppShell, Box, Center, Divider, Group, Loader, NavLink, ScrollArea, Stack, Text, Title } from '@mantine/core';
+import { AppShell, Box, Center, Divider, Group, Loader, NavLink, Paper, ScrollArea, Stack, Text, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { BookOpen, ChevronRight, Download, Feather, FileText, FolderOpen, Globe, Library, List, Network, NotebookPen, Puzzle, Settings2, Sparkles, TrendingUp, X, type AppIcon } from './icons';
 import { useWorkspace } from './useWorkspace';
@@ -13,6 +13,7 @@ import { TaskList } from './TaskList';
 import { clearFinishedTasksFromList } from './taskQueue';
 import { openWriting } from './jobWorkflow';
 import { AppUpdateButton } from './AppUpdateButton';
+import { missingWritingRequirements, writingSectionNames } from './writingRequirements';
 
 const ManuscriptSearch = lazy(() => import('./ManuscriptSearch').then(m => ({ default: m.ManuscriptSearch })));
 const NovelAssistant = lazy(() => import('./NovelAssistantChat').then(m => ({ default: m.NovelAssistant })));
@@ -26,7 +27,7 @@ const Training = lazy(() => import('./pages/Training').then(m => ({ default: m.T
 const NovelCreation = lazy(() => import('./pages/NovelCreation').then(m => ({ default: m.NovelCreation })));
 
 type Route = 'projects' | 'create' | 'write' | 'details' | 'characters' | 'world' | 'outline' | 'memory' | 'research' | 'skills' | 'training' | 'settings';
-const names: Record<Route, string> = { projects: '我的小说', create: '新建小说', write: '写作', details: '创作准备', characters: '人物档案', world: '世界设定', outline: '故事规划', memory: '小说记忆', research: '资料研究', skills: '技能管理', training: 'Skill 训练营', settings: 'AI 与设置' };
+const names: Record<Route, string> = { projects: '我的小说', create: '新建小说', write: '写作', ...writingSectionNames, memory: '小说记忆', research: '资料研究', skills: '技能管理', training: 'Skill 训练营', settings: 'AI 与设置' };
 function App() {
   const store = useWorkspace();
   const [backupHistory, setBackupHistory] = useState(false);
@@ -43,6 +44,7 @@ function App() {
   const [exporting, setExporting] = useState(false), [format, setFormat] = useState<'txt' | 'md'>('txt');
   const project = store.state.projects.find(p => p.id === store.state.activeProjectId);
   const projectRoute = ['write', 'details', 'characters', 'world', 'outline', 'memory'].includes(route);
+  const missing = route === 'write' && project ? missingWritingRequirements(project) : [];
   const navigate = (next: Route, projectId = store.stateRef.current.activeProjectId) => {
     if (next === 'write') { store.update(s => { openWriting(s, projectId); }); setFocusRequest(n => n + 1); }
     setJump(undefined); setFocusJob(undefined); setRoute(next); setNavOpened(false);
@@ -97,7 +99,16 @@ function App() {
         {route === 'projects' && <Projects store={store} onOpen={open} onCreate={() => navigate('create')} />}
         {route === 'create' && <NovelCreation store={store} genre={novelGenre} onGenreChange={setNovelGenre} idea={novelIdea} onIdeaChange={setNovelIdea} onBack={() => navigate('projects')} onOpen={id => { setNovelIdea(''); setNovelGenre(''); open(id); }} onSettings={() => navigate('settings')} />}
         {projectRoute && !project && <Projects store={store} onOpen={open} onCreate={() => navigate('create')} />}
-        {route === 'write' && project && <Writing key={project.id + focusRequest} focusJobId={focusJob?.id} project={project} store={store} focusRange={jump?.range} focusChapterId={jump?.id ?? focusJob?.steps.find(s => s.chapterId)?.chapterId} onSettings={() => navigate('settings')} />}
+        {route === 'write' && project && (missing.length ? (
+          <Center mih="100%" p="lg">
+            <Paper component="section" w="100%" maw={440} aria-labelledby="writing-requirements-title">
+              <Title id="writing-requirements-title" order={2} mb="md">写作前请补全设定</Title>
+              <Stack gap="xs">{missing.map(({ section, action }) => (
+                <NavLink component="button" key={section} label={names[section]} description={action} rightSection={<ChevronRight size={18} />} onClick={() => navigate(section)} />
+              ))}</Stack>
+            </Paper>
+          </Center>
+        ) : <Writing key={project.id + focusRequest} focusJobId={focusJob?.id} project={project} store={store} focusRange={jump?.range} focusChapterId={jump?.id ?? focusJob?.steps.find(s => s.chapterId)?.chapterId} onSettings={() => navigate('settings')} />)}
         {['details', 'world', 'outline', 'memory'].includes(route) && project && <Knowledge onOpenChapter={openChapter} key={project.id + route + focusRequest} focusJobId={focusJob?.id} project={project} store={store} mode={route as 'details' | 'world' | 'outline' | 'memory'} onSettings={() => navigate('settings')} />}
         {route === 'characters' && project && <Characters key={project.id} project={project} store={store} />}
         {route === 'research' && <Research key={focusRequest} store={store} onSettings={() => navigate('settings')} focusJobId={focusJob?.id} />}

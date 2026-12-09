@@ -5,6 +5,7 @@ import { ChevronRight } from './icons';
 import type { Project } from './domain';
 import type { Store } from './useWorkspace';
 import { applyReplacement, busyChapterIds, findMatches, manuscriptFields, matchCount, preparePreview, replacementIssue, resolveMatch, searchScopes, type MatchGroup, type Replacement, type ReplacementPreview, type SearchField, type SearchScope } from './manuscriptIndex';
+import { writingIssue } from './writingRequirements';
 
 type Props = { project: Project; store: Store; onClose: () => void; onOpenChapter: (id: string, range?: { start: number; end: number }) => void };
 type Hit = { field: SearchField; offset: number };
@@ -91,7 +92,7 @@ function SearchDialog({ project, store, onClose, onOpenChapter, opened, onExitTr
   const total = matchCount(matches), pages = Math.max(1, Math.ceil(total / 20)), activePage = Math.min(page, pages);
   const selected = useMemo(() => preview?.changes.filter(change => !excluded.has(change.field.key)) ?? [], [preview, excluded]);
   const count = matchCount(selected), contentChapters = selected.filter(({ field }) => field.slot === 'content').length;
-  const issue = preview ? replacementIssue(project, selected, busyChapterIds(store.state, project.id, store.polishingChapters)) : '';
+  const issue = (contentChapters ? writingIssue(project) : '') || (preview ? replacementIssue(project, selected, busyChapterIds(store.state, project.id, store.polishingChapters)) : '');
   const reset = () => { setError(''); setPage(1); };
   const back = () => { setPreview(undefined); setDetail(undefined); setError(''); };
   const openResult = (hit: Hit) => {

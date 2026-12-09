@@ -14,8 +14,12 @@
       {
         "title": "StoryAgent",
         "label": "main",
-        "visible": false,
-        "resizable": false,
+        "width": 1320,
+        "height": 800,
+        "center": true,
+        "preventOverflow": true,
+        "resizable": true,
+        "maximized": false,
         "fullscreen": false
       }
     ],

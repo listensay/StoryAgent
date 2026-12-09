@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { createJob, emptyWorkspace, normalizeAISelection, now, resolveAI, taskNames, uid, validateAI, type AISelection, type Chapter, type Job, type Note, type Skill, type TaskKind, type TrainingAnnotation, type TrainingScore, type Workspace } from './domain';
+import { createJob, emptyWorkspace, isChapterWritingJob, normalizeAISelection, now, resolveAI, taskNames, uid, validateAI, type AISelection, type Chapter, type Job, type Note, type Skill, type TaskKind, type TrainingAnnotation, type TrainingScore, type Workspace } from './domain';
 import { normalizeImageSelection } from './coverData';
 import { hasActiveRequests, loadWorkspace, refreshCredentials, saveWorkspace } from './platform';
 import { generate } from './ai';
@@ -24,6 +24,7 @@ import { type CreationStage } from './novelCreationData';
 import { acceptPlanning, hasPlanningChanges, parsePlanningResult, planningSnapshot } from './planning';
 import { acceptNovel, applyNovelResult, hasNovelChanges, novelBefore, novelSnapshot, parseNovelResult, recoverNovelJobs, undoNovel } from './novelAssistant';
 import { applySelectionPolish, selectionPolishPrompt, type PolishSelection } from './selectionPolish';
+import { requireWritingReady } from './writingRequirements';
 export { parseMemory } from './jobWorkflow';
 
 type Launch = { kind: TaskKind; projectId?: string; chapterId?: string; instruction?: string; targetWords?: number; styleId?: string; sourceId?: string; sourceText?: string; sourceTitle?: string; selection?: { start: number; end: number }; training?: Job['training']; planningChat?: boolean; skillTarget?: Job['skillTarget'] };
@@ -52,8 +53,11 @@ export function useWorkspace() {
     for (const project of next.projects) {
       const previous = stateRef.current.projects.find(p => p.id === project.id);
       if (project.skillPins?.some(pin => !project.skillIds.includes(pin.id))) project.skillPins = project.skillPins.filter(pin => project.skillIds.includes(pin.id));
-      const oldChapters = new Map(previous?.chapters.map(c => [c.id, c.content]));
-      for (const chapter of project.chapters) if (oldChapters.has(chapter.id) && oldChapters.get(chapter.id) !== chapter.content && chapter.memoryHash !== contentHash(chapter.content)) {
+      if (!previous) continue;
+      const oldChapters = new Map(previous.chapters.map(c => [c.id, c.content]));
+      const edited = project.chapters.filter(chapter => oldChapters.has(chapter.id) && oldChapters.get(chapter.id) !== chapter.content);
+      if (edited.length) requireWritingReady(previous);
+      for (const chapter of edited) if (chapter.memoryHash !== contentHash(chapter.content)) {
         archiveLegacyNotes(project, chapter.id, oldChapters.get(chapter.id)!);
         chapter.summary = ''; chapter.memoryHash = undefined;
         project.notes = project.notes.filter(n => n.chapterId !== chapter.id || !['fact', 'state', 'timeline', 'foreshadow', 'knowledge'].includes(n.kind));
@@ -137,11 +141,14 @@ export function useWorkspace() {
             return;
           }
           await requests.run(config.providerId, signal, async () => {
+            const writing = isChapterWritingJob(job);
+            const context = writing ? stateRef.current : current;
+            const project = context.projects.find(p => p.id === job.projectId);
+            if (writing) requireWritingReady(project);
             const effectiveKind = (step.stage && ['plan', 'draft', 'continue', 'rewrite', 'summary', 'memory'].includes(step.stage) ? step.stage : job.kind) as TaskKind;
             const baseOutput = job.creationTask || job.planningChat || job.novelChat || ['memory', 'review', 'prepare', 'train', 'style'].includes(effectiveKind) ? '' : step.output;
             const effectiveJob = { ...job, kind: effectiveKind }, effectiveStep = { ...writingStep(job, step), output: baseOutput };
             commit(s => { const part = s.jobs.find(j => j.id === id)?.steps.find(p => p.id === step.id); if (part) part.status = 'running'; });
-            const writing = !job.creationTask && ['draft', 'continue', 'rewrite', 'review', 'plan'].includes(job.kind) && !!step.chapterId;
             const idleTimeoutMs = writing ? 120_000 : undefined;
             const selectionRequest = (system: string, user: string) => generate(provider!, config, system, user, signal, () => {}, undefined, idleTimeoutMs);
             let trainingResources: Skill['files'] | undefined;
@@ -149,7 +156,7 @@ export function useWorkspace() {
               const selection = trainingResourceSelection(job, step);
               if (selection) trainingResources = await selectSkillResources(selection.files, selection.task, selection.query, config.contextChars, signal, selectionRequest);
             }
-            const prompt: { system: string; user: string; toolSkills?: Skill[] } = job.creationTask ? JSON.parse(job.sourceText) as { system: string; user: string } : job.training ? trainingPrompt(job, step, trainingResources) : buildPrompt(current, effectiveJob, effectiveStep, config);
+            const prompt: { system: string; user: string; toolSkills?: Skill[] } = job.creationTask ? JSON.parse(job.sourceText) as { system: string; user: string } : job.training ? trainingPrompt(job, step, trainingResources) : buildPrompt(context, effectiveJob, effectiveStep, config);
             if (prompt.system.length + prompt.user.length > config.contextChars) throw new Error('任务材料超过上下文上限，请调整 AI 上下文或缩小样本');
             let output = baseOutput, reasoning = step.reasoning ?? '';
             let previewTimer: ReturnType<typeof setTimeout> | undefined;
@@ -172,7 +179,7 @@ export function useWorkspace() {
                 if (writing) part.execution = { summary: writingExecutionSummary(job, step), skills: [], startedAt: now() };
               }
             });
-            const chosen = job.skillIds ?? current.projects.find(project => project.id === job.projectId)?.skillIds ?? [];
+            const chosen = job.skillIds ?? project?.skillIds ?? [];
             const eligible = prompt.toolSkills ?? [];
             const requiredIds = eligible.filter(skill => chosen.includes(skill.id)).map(skill => skill.id);
             const makeTools = () => eligible.length ? createWritingSkillTools(eligible, (skillId, file) => {
@@ -246,7 +253,8 @@ export function useWorkspace() {
     job.sourceText = options.sourceText ?? source?.content ?? ''; job.sourceTitle = options.sourceTitle ?? source?.title ?? project?.title ?? '';
     if (['analyze', 'scan', 'style'].includes(job.kind) && !job.sourceText && !job.steps.some(s => s.baseContent.trim())) throw new Error('暂无可分析的正文');
     if (['memory', 'review'].includes(job.kind) && !job.steps.some(s => s.baseContent.trim())) throw new Error('请先添加小说正文');
-    if (['revise', 'prepare', 'draft', 'continue', 'rewrite', 'plan'].includes(job.kind)) requirePreparation(project);
+    if (isChapterWritingJob(job)) requireWritingReady(project);
+    else if (['revise', 'prepare', 'plan'].includes(job.kind)) requirePreparation(project);
     if (['draft', 'continue', 'rewrite'].includes(job.kind)) {
       const targetId = job.steps[0].chapterId;
       if (controllers.current.has(`polish:${targetId}`)) throw new Error('请等待正文润色完成');
@@ -318,7 +326,9 @@ export function useWorkspace() {
     if (controllers.current.has(key)) throw new Error('请等待正文润色完成');
     const current = stateRef.current;
     requireIdleWriting(current.jobs, projectId, [chapterId]);
-    const chapter = current.projects.find(p => p.id === projectId)?.chapters.find(c => c.id === chapterId);
+    const project = current.projects.find(p => p.id === projectId);
+    requireWritingReady(project);
+    const chapter = project.chapters.find(c => c.id === chapterId);
     const config = resolveAI(current.aiSelection, current.providers);
     const provider = current.providers.find(p => p.id === config.providerId)!;
     const prompt = selectionPolishPrompt(chapter, selected, config.contextChars);
@@ -326,7 +336,10 @@ export function useWorkspace() {
     controllers.current.set(key, controller);
     setPolishingChapters(ids => [...ids, chapterId]);
     try {
-      const output = await requests.run(provider.id, controller.signal, () => generate(provider, config, prompt.system, prompt.user, controller.signal, () => {}));
+      const output = await requests.run(provider.id, controller.signal, () => {
+        requireWritingReady(stateRef.current.projects.find(p => p.id === projectId));
+        return generate(provider, config, prompt.system, prompt.user, controller.signal, () => {});
+      });
       controller.signal.throwIfAborted();
       if (generation.current !== epoch) return;
       update(s => {
@@ -508,6 +521,7 @@ export function useWorkspace() {
       const current = stateRef.current;
       const job = current.jobs.find(j => j.id === id);
       if (!job || !['paused', 'failed'].includes(job.status)) return;
+      if (isChapterWritingJob(job)) requireWritingReady(current.projects.find(p => p.id === job.projectId));
       if (['draft', 'continue', 'rewrite'].includes(job.kind)) {
         if (job.steps.some(step => controllers.current.has(`polish:${step.chapterId}`))) throw new Error('请等待正文润色完成');
         requireIdleWriting(current.jobs, job.projectId, job.steps.map(step => step.chapterId), id);

@@ -4,6 +4,7 @@ import { contentHash, parseJSON } from './jobWorkflow';
 import { resolveCharacterRelation } from './characterRelations';
 import { restoreDeleted } from './recycle';
 import { removeChapter, requireIdleChapters } from './chapterOperations';
+import { preparationFields } from './writingRequirements';
 
 export const editableNoteKinds = ['character', 'relation', 'world', 'volume', 'scene', 'branch'] as const;
 const text = z.string().trim().min(1);
@@ -23,7 +24,7 @@ export function parseNovelResult(output: string) {
   catch { throw new Error(invalidResultMessage); }
 }
 export const hasNovelChanges = (result: NovelResult) => !!Object.keys(result.project ?? {}).length || !!result.notes.length || !!result.removeNoteIds.length || !!result.chapters.length || !!result.removeChapterIds.length;
-export const novelFields = { title: '书名', genre: '题材', form: '形式', targetWords: '目标字数', theme: '主题', audience: '读者定位', synopsis: '简介', outline: '故事总纲' } as const;
+export const novelFields = { ...preparationFields, outline: '故事总纲' } as const;
 
 function editableContent(project: Project) {
   return { ...Object.fromEntries(Object.keys(novelFields).map(key => [key, project[key as keyof typeof novelFields]])), notes: project.notes.filter(note => editableNoteKinds.includes(note.kind as typeof editableNoteKinds[number])).map(({ graphPosition: _, ...note }) => note), chapters: project.chapters.map(({ id, title, plan }) => ({ id, title, plan })) };

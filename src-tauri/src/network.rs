@@ -122,7 +122,7 @@ pub async fn http_request(
         let mut builder = client.request(method, url);
         for (key, value) in &request.headers { builder = builder.header(key, value); }
         if let Some(id) = &request.provider_id {
-            if let Some(key) = crate::storage::provider_key(id)? {
+            if let Some(key) = crate::storage::provider_key(&app, id)? {
                 builder = builder.header(request.key_header.as_deref().unwrap_or("Authorization"), format!("{}{}", request.key_prefix.as_deref().unwrap_or("Bearer "), key));
             }
         }
