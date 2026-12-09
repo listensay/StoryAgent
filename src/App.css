@@ -33,18 +33,18 @@ small { font-size: 12px; line-height: 1.67; }
 .settings-page, .knowledge-page { display: flex; flex-direction: column; gap: 28px; }
 .search { width: 220px; }
 .project-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 20px; }
-.project-card { overflow: hidden; }
-.project-open { padding: 24px 24px 12px; width: 100%; }
-.book-mark { height: 94px; border-radius: var(--mantine-radius-md); background: var(--mantine-color-story-1); color: #955b02; display: flex; align-items: center; justify-content: space-between; padding: 20px; margin-bottom: 22px; }
+.project-card { display: flex; flex-direction: column; overflow: hidden; }
+.project-open { flex: 1; display: flex; flex-direction: column; text-align: left; padding: 24px 24px 12px; width: 100%; }
+.book-mark { height: 94px; border-radius: var(--mantine-radius-md); background: var(--mantine-color-story-1); color: #955b02; display: flex; align-items: center; justify-content: space-between; padding: 20px; margin-bottom: 22px; overflow: hidden; }
 .book-mark.tone-1 { background: #edf0ed; color: #49674e; }
 .book-mark.tone-2 { background: #efeaf2; color: #6c537b; }
 .book-mark span { font-size: 12px; }
-.book-mark.has-cover { height: 150px; padding: 0; background: var(--mantine-color-gray-1); }
+.book-mark.has-cover { height: 220px; padding: 0; background: var(--mantine-color-gray-1); }
 .novel-information { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 28px; align-items: start; }
 .cover-studio { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 28px; }
 .content-card { min-width: 0; overflow: hidden; transition: box-shadow 180ms ease; }
 .content-card:hover { box-shadow: var(--mantine-shadow-sm); }
-.project-stats { display: flex; gap: 16px; margin-top: 12px; color: var(--mantine-color-gray-7); }
+.project-stats { display: flex; gap: 16px; margin-top: auto; padding-top: 12px; color: var(--mantine-color-gray-7); }
 .project-card-footer { display: flex; justify-content: space-between; align-items: center; margin: 0 24px; padding: 8px 0 14px; border-top: 1px solid var(--mantine-color-gray-1); font-size: 12px; }
 .writing { height: 100%; display: grid; grid-template-columns: 280px minmax(0, 1fr); background: white; }
 .chapter-list { border-right: 1px solid var(--mantine-color-gray-2); display: flex; flex-direction: column; min-height: 0; background: #fcfcfc; }

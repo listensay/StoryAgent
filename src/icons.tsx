@@ -1,11 +1,11 @@
 import { HugeiconsIcon, type HugeiconsIconProps, type IconSvgElement } from '@hugeicons/react';
 import {
-  Add01Icon, Cancel01Icon, ArrowDown01Icon, ArrowUp01Icon, ArrowRight01Icon, ArrowUpToLineIcon, ArrowDownToLineIcon,
+  Add01Icon, Remove01Icon, Cancel01Icon, ArrowDown01Icon, ArrowUp01Icon, ArrowRight01Icon, ArrowUpToLineIcon, ArrowDownToLineIcon,
   BookOpen01Icon, QuillWrite01Icon, File01Icon, LibraryIcon, WorkflowCircle01Icon,
   Notebook01Icon, PuzzleIcon, Settings02Icon, AiSparklesIcon, AnalyticsUpIcon,
   Copy01Icon, Clock01Icon, FloppyDiskIcon, Download01Icon, Upload01Icon,
   Delete02Icon, Globe02Icon, Github01Icon, FolderOpenIcon, RefreshIcon,
-  PlayIcon, PauseIcon, Tick02Icon, GitCompareIcon, Menu01Icon, ServerStack01Icon, EyeIcon, EyeOffIcon,
+  PlayIcon, PauseIcon, Tick02Icon, GitCompareIcon, Menu01Icon, ServerStack01Icon, EyeIcon, EyeOffIcon, TextFontIcon, MaximizeScreenIcon, MinimizeScreenIcon,
 } from '@hugeicons/core-free-icons';
 
 type IconProps = Omit<HugeiconsIconProps, 'icon'>;
@@ -15,6 +15,8 @@ function icon(data: IconSvgElement): AppIcon {
 }
 
 export const Plus = icon(Add01Icon);
+export const Minus = icon(Remove01Icon);
+export const TextFont = icon(TextFontIcon);
 export const X = icon(Cancel01Icon);
 export const ArrowDown = icon(ArrowDown01Icon);
 export const ArrowUp = icon(ArrowUp01Icon);
@@ -52,3 +54,5 @@ export const List = icon(Menu01Icon);
 export const Server = icon(ServerStack01Icon);
 export const Eye = icon(EyeIcon);
 export const EyeOff = icon(EyeOffIcon);
+export const MaximizeScreen = icon(MaximizeScreenIcon);
+export const MinimizeScreen = icon(MinimizeScreenIcon);

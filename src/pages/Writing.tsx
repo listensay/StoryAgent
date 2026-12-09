@@ -1,13 +1,14 @@
 import { Accordion, Drawer, Group, Loader, Menu, MultiSelect, NavLink, ScrollArea, Select as MantineSelect, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
-import { useCallback, useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, ChevronDown, BookOpen, Copy, FileText, History, List, Plus, Save, Sparkles, Trash2, X } from '../icons';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { ArrowDown, ArrowUp, ChevronDown, BookOpen, Copy, FileText, History, List, MaximizeScreen, MinimizeScreen, Plus, Save, Sparkles, Trash2, X } from '../icons';
 import { type Project, type TaskKind, type Chapter, chapterWritingKinds, editChapter, isChapterWritingJob, newChapter, noteNames, now, snapshot, taskNames, uid, wordCount } from '../domain';
 import { NumberInput, TextInput, Textarea, UnstyledButton, Title, Button, Confirm, Diff, Empty, EmptyState, IconButton, ModalPresence, Modal, OptionTabs } from '../components';
 import { type Store } from '../useWorkspace';
 import { WritingResult } from '../WritingResult';
 import { AITaskModal, ReasoningEffortSelect, WritingModelSelect } from '../AIControls';
 import { WritingChat } from '../WritingChat';
+import { WritingAppearanceControl } from '../WritingAppearanceControl';
 import { ChapterList } from '../ChapterList';
 import { Markdown } from '../Markdown';
 import { ContentEditor, type EditorPosition } from '../ContentEditor';
@@ -16,6 +17,20 @@ import { moveChapter, removeChapter } from '../chapterOperations';
 import { canClearWritingChat, clearWritingChat } from '../writingActivity';
 import { RevisionSkillAction } from '../RevisionSkillAction';
 import { manuscriptCheckpoint } from '../paragraphAdoption';
+import {
+  DEFAULT_DIRECTORY_WIDTH,
+  DEFAULT_TOOLS_WIDTH,
+  MAX_DIRECTORY_WIDTH,
+  MAX_TOOLS_WIDTH,
+  MIN_DIRECTORY_WIDTH,
+  MIN_TOOLS_WIDTH,
+  clampDirectoryWidth,
+  clampToolsWidth,
+  defaultWritingPreferences,
+  manuscriptContrast,
+  resolveSidebarWidths,
+  type WritingPreferences,
+} from '../writingPreferences';
 import './Writing.css';
 
 type Panel = 'chat' | 'result' | 'materials' | 'plan' | 'versions';
@@ -23,8 +38,8 @@ const panels = [{ value: 'chat', label: '任务' }, { value: 'result', label: '�
 const date = (iso: string) => new Date(iso).toLocaleString('zh-CN');
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 
-type Props = { project: Project; store: Store; onSettings: () => void; focusChapterId?: string; focusJobId?: string; focusRange?: TextSelection };
-export function Writing({ project, store, onSettings, focusChapterId, focusJobId, focusRange }: Props) {
+type Props = { project: Project; store: Store; onSettings: () => void; focusChapterId?: string; focusJobId?: string; focusRange?: TextSelection; immersive?: boolean; onImmersiveChange?: (value: boolean) => void };
+export function Writing({ project, store, onSettings, focusChapterId, focusJobId, focusRange, immersive = false, onImmersiveChange }: Props) {
   const jobs = store.state.jobs.filter(j => j.projectId === project.id && isChapterWritingJob(j));
   const initialJob = jobs.find(job => job.id === focusJobId) ?? jobs[0];
   const [chapterId, setChapterId] = useState(() => [focusChapterId, focusJobId ? initialJob?.steps[0]?.chapterId : undefined, project.writingChapterId, ...(initialJob?.steps.map(s => s.chapterId) ?? [])].find(id => project.chapters.some(c => c.id === id)) ?? project.chapters[project.chapters.length - 1]?.id ?? '');
@@ -38,8 +53,8 @@ export function Writing({ project, store, onSettings, focusChapterId, focusJobId
   const wide = useMediaQuery('(min-width: 1440px)', false, { getInitialValueInEffect: false });
   const [directory, setDirectory] = useState<boolean>(), [drawer, setDrawer] = useState(false);
   const [tools, setTools] = useState<boolean | undefined>(focusRange ? false : focusJobId ? true : undefined);
-  const showTools = tools ?? desktop;
-  const showDirectory = desktop && (directory ?? wide) && (wide || !showTools);
+  const showTools = !immersive && (tools ?? desktop);
+  const showDirectory = !immersive && desktop && (directory ?? wide) && (wide || !showTools);
   const [selectedJobId, setSelectedJobId] = useState(focusJobId ?? initialJob?.id);
   const [task, setTask] = useState<TaskKind>('draft');
   const ai = store.state.aiSelection;
@@ -54,6 +69,101 @@ export function Writing({ project, store, onSettings, focusChapterId, focusJobId
   const polishing = store.polishingChapters.includes(currentId ?? '');
   const busyIds = [...store.polishingChapters, ...store.state.jobs.filter(job => job.projectId === project.id && ['queued', 'running'].includes(job.status)).flatMap(job => job.steps.map(step => step.chapterId))];
   const { stateRef, update, rememberPosition } = store;
+  const prefs = store.state.writingPreferences;
+  const [draftFontSize, setDraftFontSize] = useState<number>();
+  const [draftBackground, setDraftBackground] = useState<string>();
+  const [deskWidth, setDeskWidth] = useState(0);
+  const [draftWidths, setDraftWidths] = useState<{ directory?: number; tools?: number }>({});
+  const [resizing, setResizing] = useState<'directory' | 'tools'>();
+  const deskRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ side: 'directory' | 'tools'; pointerId: number; startX: number; startWidth: number; deskWidth: number; reservedOther: number; latestWidth: number } | undefined>(undefined);
+  const activeFontSize = draftFontSize ?? prefs.fontSize;
+  const activeBackground = draftBackground ?? prefs.backgroundColor;
+  const contrast = manuscriptContrast(activeBackground);
+  const { directoryWidth: effectiveDirectoryWidth, toolsWidth: effectiveToolsWidth } = resolveSidebarWidths({
+    deskWidth,
+    showDirectory,
+    showTools,
+    directoryWidth: draftWidths.directory ?? prefs.directoryWidth,
+    toolsWidth: draftWidths.tools ?? prefs.toolsWidth,
+  });
+  const savePreferences = useCallback((patchPrefs: Partial<WritingPreferences>) => {
+    update(s => { s.writingPreferences = { ...s.writingPreferences, ...patchPrefs }; });
+  }, [update]);
+  useEffect(() => {
+    const node = deskRef.current;
+    if (!node) return;
+    setDeskWidth(node.clientWidth);
+    const observer = new ResizeObserver(entries => {
+      const width = entries[0]?.contentRect.width ?? node.clientWidth;
+      setDeskWidth(Math.round(width));
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [currentId]);
+  useEffect(() => {
+    if (!resizing) return;
+    const onMove = (event: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      event.preventDefault();
+      const delta = drag.side === 'directory' ? event.clientX - drag.startX : drag.startX - event.clientX;
+      const next = drag.side === 'directory'
+        ? clampDirectoryWidth(drag.startWidth + delta, drag.deskWidth, drag.reservedOther)
+        : clampToolsWidth(drag.startWidth + delta, drag.deskWidth, drag.reservedOther);
+      drag.latestWidth = next;
+      setDraftWidths(prev => ({ ...prev, [drag.side]: next }));
+    };
+    const finish = (commit: boolean, event?: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      if (event && drag.pointerId !== event.pointerId) return;
+      dragRef.current = undefined;
+      setResizing(undefined);
+      if (commit) savePreferences(drag.side === 'directory' ? { directoryWidth: drag.latestWidth } : { toolsWidth: drag.latestWidth });
+      setDraftWidths({});
+    };
+    const onUp = (event: PointerEvent) => finish(true, event);
+    const onCancel = (event: PointerEvent) => finish(false, event);
+    const onBlur = () => finish(false);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [resizing, savePreferences]);
+  const startResize = (side: 'directory' | 'tools', event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!desktop || event.button !== 0 || !event.isPrimary) return;
+    event.preventDefault();
+    const width = deskRef.current?.clientWidth || deskWidth;
+    const startWidth = side === 'directory' ? effectiveDirectoryWidth : effectiveToolsWidth;
+    const reservedOther = side === 'directory' ? (showTools ? effectiveToolsWidth : 0) : (showDirectory ? effectiveDirectoryWidth : 0);
+    dragRef.current = { side, pointerId: event.pointerId, startX: event.clientX, startWidth, deskWidth: width, reservedOther, latestWidth: startWidth };
+    setResizing(side);
+  };
+  const resizeByKey = (side: 'directory' | 'tools', event: KeyboardEvent<HTMLDivElement>) => {
+    const step = 16;
+    if (event.key === 'Home') {
+      event.preventDefault();
+      savePreferences(side === 'directory' ? { directoryWidth: DEFAULT_DIRECTORY_WIDTH } : { toolsWidth: DEFAULT_TOOLS_WIDTH });
+      return;
+    }
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const delta = side === 'directory'
+      ? (event.key === 'ArrowRight' ? step : -step)
+      : (event.key === 'ArrowLeft' ? step : -step);
+    const width = deskRef.current?.clientWidth || deskWidth;
+    const next = side === 'directory'
+      ? clampDirectoryWidth(effectiveDirectoryWidth + delta, width, showTools ? effectiveToolsWidth : 0)
+      : clampToolsWidth(effectiveToolsWidth + delta, width, showDirectory ? effectiveDirectoryWidth : 0);
+    savePreferences(side === 'directory' ? { directoryWidth: next } : { toolsWidth: next });
+  };
   useEffect(() => {
     if (focusChapterId) setChapterId(focusChapterId);
     if (focusChapterId && focusRange) { setTarget({ chapterId: focusChapterId, range: { start: focusRange.start, end: focusRange.end } }); setTools(false); setDrawer(false); }
@@ -67,7 +177,17 @@ export function Writing({ project, store, onSettings, focusChapterId, focusJobId
     if (currentId) rememberPosition(project.id, currentId, position);
   }, [rememberPosition, project.id, currentId]);
   const selectChapter = (id: string) => { setChapterId(id); setDrawer(false); setTarget(undefined); setVersion(undefined); setRestoreBase(undefined); };
-  const openPanel = (next: Panel) => { setPanel(next); setTools(true); if (!wide && desktop) setDirectory(false); };
+  useEffect(() => {
+    if (!immersive) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (document.querySelector('[role="dialog"], .mantine-Popover-dropdown, .mantine-Menu-dropdown')) return;
+      onImmersiveChange?.(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [immersive, onImmersiveChange]);
+  const openPanel = (next: Panel) => { onImmersiveChange?.(false); setPanel(next); setTools(true); if (!wide && desktop) setDirectory(false); };
   const openResult = (id: string) => { setSelectedJobId(id); openPanel('result'); };
   const locate = (start: number, end: number) => { if (currentId) { setDrawer(false); if (!desktop) setTools(false); setTarget({ chapterId: currentId, range: { start, end } }); } };
   const toggleDirectory = () => { if (!desktop) { setDrawer(true); return; } setDirectory(!showDirectory); if (!showDirectory && !wide) setTools(false); };
@@ -107,23 +227,61 @@ export function Writing({ project, store, onSettings, focusChapterId, focusJobId
     update(s => { const p = s.projects.find(p => p.id === project.id)!; p.chapters.splice(chapterIndex + 1, 0, c); p.updatedAt = now(); }); selectChapter(c.id);
   };
   const saveVersion = () => { update(s => { const p = s.projects.find(p => p.id === project.id)!; p.chapters = p.chapters.map(c => c.id === chapter.id ? snapshot(c, '手动保存') : c); }); store.notify('版本已保存'); };
-  return <div className="writing-desk" data-directory={showDirectory || undefined} data-tools={showTools || undefined}>
+  const deskStyle = {
+    '--directory-width': `${effectiveDirectoryWidth}px`,
+    '--tools-width': `${effectiveToolsWidth}px`,
+  } as CSSProperties;
+  const manuscriptStyle = {
+    '--manuscript-bg': activeBackground,
+    '--manuscript-fg': contrast.textColor,
+    '--manuscript-muted': contrast.mutedColor,
+    '--manuscript-line': contrast.lineColor,
+    '--manuscript-btn-bg': contrast.buttonBg,
+    '--manuscript-btn-hover': contrast.buttonHover,
+    '--manuscript-btn-bd': contrast.buttonBorder,
+    '--manuscript-primary-bg': contrast.primaryBg,
+    '--manuscript-primary-hover': contrast.primaryHover,
+    '--manuscript-primary-fg': contrast.primaryFg,
+    '--manuscript-scheme': contrast.colorScheme,
+    '--manuscript-scroll-thumb': contrast.scrollThumb,
+    '--manuscript-scroll-thumb-hover': contrast.scrollThumbHover,
+  } as CSSProperties;
+  return <div ref={deskRef} className="writing-desk" style={deskStyle} data-directory={showDirectory || undefined} data-tools={showTools || undefined} data-resizing={resizing || undefined} data-immersive={immersive || undefined}>
     {showDirectory && <aside className="chapter-list" aria-label="章节目录"><div className="panel-heading"><Title order={3}>章节</Title><IconButton icon={Plus} label="添加章节" onClick={add} /><IconButton icon={X} label="收起章节目录" onClick={() => setDirectory(false)} /></div>{chapterItems}<div className="chapter-footer">{project.chapters.length} 章</div></aside>}
-    <Drawer opened={!desktop && drawer} onClose={() => setDrawer(false)} title="章节" size={300} padding="md" closeButtonProps={{ 'aria-label': '关闭章节', icon: <X size={20} /> }} styles={{ content: { display: 'flex', flexDirection: 'column' }, body: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } }}><Group justify="space-between"><Text size="sm" c="dimmed">{project.chapters.length} 章</Text><Button icon={Plus} onClick={add}>添加章节</Button></Group>{chapterItems}</Drawer>
-    <section className="editor-section manuscript" aria-label="正文编辑区">
-      <div className="editor-toolbar"><Group gap="sm" wrap="nowrap"><IconButton icon={List} label={showDirectory ? '收起章节目录' : '章节列表'} aria-expanded={showDirectory || drawer} onClick={toggleDirectory} /><Title order={3}>正文</Title></Group>
-        <Button icon={BookOpen} aria-expanded={showTools} onClick={() => showTools ? setTools(false) : openPanel(panel)}>{showTools ? '收起写作侧栏' : '写作侧栏'}</Button>
+    {desktop && showDirectory && <div role="separator" tabIndex={0} aria-orientation="vertical" aria-label="调整章节目录宽度" aria-valuemin={MIN_DIRECTORY_WIDTH} aria-valuemax={MAX_DIRECTORY_WIDTH} aria-valuenow={effectiveDirectoryWidth} className="desk-resizer" data-active={resizing === 'directory' || undefined} style={{ left: effectiveDirectoryWidth - 4 }} onPointerDown={e => startResize('directory', e)} onDoubleClick={() => savePreferences({ directoryWidth: DEFAULT_DIRECTORY_WIDTH })} onKeyDown={e => resizeByKey('directory', e)} />}
+    <Drawer opened={!immersive && !desktop && drawer} onClose={() => setDrawer(false)} title="章节" size={300} padding="md" closeButtonProps={{ 'aria-label': '关闭章节', icon: <X size={20} /> }} styles={{ content: { display: 'flex', flexDirection: 'column' }, body: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } }}><Group justify="space-between"><Text size="sm" c="dimmed">{project.chapters.length} 章</Text><Button icon={Plus} onClick={add}>添加章节</Button></Group>{chapterItems}</Drawer>
+    <section className="editor-section manuscript" style={manuscriptStyle} aria-label="正文编辑区">
+      <div className="editor-toolbar"><Group gap="sm" wrap="nowrap">{!immersive && <IconButton icon={List} label={showDirectory ? '收起章节目录' : '章节列表'} aria-expanded={showDirectory || drawer} onClick={toggleDirectory} />}<Title order={3} style={{ color: contrast.textColor }}>正文</Title></Group>
+        <Group gap="xs" wrap="nowrap">
+          <WritingAppearanceControl
+            fontSize={activeFontSize}
+            backgroundColor={activeBackground}
+            onFontSizePreview={setDraftFontSize}
+            onFontSizeCommit={fontSize => { setDraftFontSize(undefined); savePreferences({ fontSize }); }}
+            onBackgroundPreview={setDraftBackground}
+            onBackgroundCommit={backgroundColor => { setDraftBackground(undefined); savePreferences({ backgroundColor }); }}
+            onReset={() => {
+              setDraftFontSize(undefined);
+              setDraftBackground(undefined);
+              const defaults = defaultWritingPreferences();
+              savePreferences({ fontSize: defaults.fontSize, backgroundColor: defaults.backgroundColor });
+            }}
+          />
+          {onImmersiveChange && <Button icon={immersive ? MinimizeScreen : MaximizeScreen} aria-pressed={immersive} onClick={() => onImmersiveChange(!immersive)}>{immersive ? '退出专注' : '专注'}</Button>}
+          {!immersive && <Button icon={BookOpen} aria-expanded={showTools} onClick={() => showTools ? setTools(false) : openPanel(panel)}>{showTools ? '收起写作侧栏' : '写作侧栏'}</Button>}
+        </Group>
       </div>
-      <div className="chapter-title-row"><TextInput variant="unstyled" aria-label="章节标题" className="chapter-title" styles={{ input: { fontSize: 22, fontWeight: 600 } }} value={chapter.title} onChange={e => patch({ title: e.target.value })} />
+      <div className="chapter-title-row"><TextInput variant="unstyled" aria-label="章节标题" className="chapter-title" styles={{ input: { fontSize: 22, fontWeight: 600, color: contrast.textColor } }} value={chapter.title} onChange={e => patch({ title: e.target.value })} />
         <Menu position="bottom-end" withinPortal><Menu.Target><Button aria-label="章节操作" icon={ChevronDown}>章节</Button></Menu.Target><Menu.Dropdown>
           <Menu.Item leftSection={<Plus size={18} />} onClick={add}>添加章节</Menu.Item><Menu.Item leftSection={<Copy size={18} />} onClick={copyChapter}>复制章节</Menu.Item>
           <Menu.Item leftSection={<ArrowUp size={18} />} disabled={chapterIndex === 0} onClick={() => move(chapter.id, chapterIndex - 1)}>上移章节</Menu.Item><Menu.Item leftSection={<ArrowDown size={18} />} disabled={chapterIndex === project.chapters.length - 1} onClick={() => move(chapter.id, chapterIndex + 1)}>下移章节</Menu.Item>
           <Menu.Divider /><Menu.Item leftSection={<Trash2 size={18} />} color="red.8" disabled={busyIds.includes(chapter.id)} onClick={() => setDeleteChapterId(chapter.id)}>删除章节</Menu.Item>
         </Menu.Dropdown></Menu>
       </div>
-      <ContentEditor key={chapter.id} value={chapter.content} initialPosition={chapter.editorPosition} focusRange={target?.chapterId === chapter.id ? target.range : undefined} onChange={(content, editorPosition) => patch({ content, editorPosition })} onPositionChange={remember} onSelectionChange={setSelection} onPolish={selected => void polish(selected)} readOnly={polishing} busy={busyIds.includes(chapter.id)} />
-      <div className="editor-footer"><Group gap="sm"><Text size="sm">{wordCount(chapter.content).toLocaleString()} 字</Text><Text size="sm" c="dimmed" role="status">{store.saveStatus}</Text>{polishing && <Group gap="xs" role="status"><Loader size={16} /><Text size="sm">润色中</Text><Button onClick={() => store.cancelPolish(chapter.id)}>取消润色</Button></Group>}</Group><Group gap="xs"><Button disabled={polishing} onClick={() => setQuickTask('continue')}>续写</Button><Button disabled={polishing} onClick={() => setQuickTask('review')}>审稿</Button><Button primary icon={Save} disabled={saving || polishing} aria-busy={saving} onClick={() => void save()}>保存</Button></Group></div>
+      <ContentEditor key={chapter.id} value={chapter.content} initialPosition={chapter.editorPosition} focusRange={target?.chapterId === chapter.id ? target.range : undefined} onChange={(content, editorPosition) => patch({ content, editorPosition })} onPositionChange={remember} onSelectionChange={setSelection} onPolish={selected => void polish(selected)} readOnly={polishing} busy={busyIds.includes(chapter.id)} fontSize={activeFontSize} textColor={contrast.textColor} placeholderColor={contrast.placeholderColor} />
+      <div className="editor-footer"><Group gap="sm"><Text size="sm" style={{ color: contrast.textColor }}>{wordCount(chapter.content).toLocaleString()} 字</Text><Text size="sm" style={{ color: contrast.mutedColor }} role="status">{store.saveStatus}</Text>{polishing && <Group gap="xs" role="status"><Loader size={16} /><Text size="sm" style={{ color: contrast.textColor }}>润色中</Text><Button onClick={() => store.cancelPolish(chapter.id)}>取消润色</Button></Group>}</Group><Group gap="xs"><Button disabled={polishing} onClick={() => setQuickTask('continue')}>续写</Button><Button disabled={polishing} onClick={() => setQuickTask('review')}>审稿</Button><Button primary icon={Save} disabled={saving || polishing} aria-busy={saving} onClick={() => void save()}>保存</Button></Group></div>
     </section>
+    {desktop && showTools && <div role="separator" tabIndex={0} aria-orientation="vertical" aria-label="调整写作侧栏宽度" aria-valuemin={MIN_TOOLS_WIDTH} aria-valuemax={MAX_TOOLS_WIDTH} aria-valuenow={effectiveToolsWidth} className="desk-resizer" data-active={resizing === 'tools' || undefined} style={{ right: effectiveToolsWidth - 4 }} onPointerDown={e => startResize('tools', e)} onDoubleClick={() => savePreferences({ toolsWidth: DEFAULT_TOOLS_WIDTH })} onKeyDown={e => resizeByKey('tools', e)} />}
     {showTools && <aside className="writing-tools" aria-label="写作侧栏"><div className="tools-heading"><OptionTabs label="写作工具" value={panel} onChange={v => setPanel(v as Panel)} options={panels} /></div>
       {panel === 'chat' && <><Group justify="space-between" px="md" py={4}><Text size="sm" fw={600}>创作任务</Text><IconButton icon={Trash2} label="清空聊天记录" disabled={!clearableJobs.length} onClick={() => setClearTarget({ chapterId: chapter.id, title: chapter.title, jobIds: clearableJobs.map(job => job.id) })} /></Group>
         <WritingChat key={chapter.id} chapterId={chapter.id} job={selectedJob} history={chatJobs} project={project} store={store} onResult={openResult} />

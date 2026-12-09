@@ -41,12 +41,15 @@ function App() {
   const [jump, setJump] = useState<{ id: string; range?: { start: number; end: number } }>();
   const [focusRequest, setFocusRequest] = useState(0);
   const [navOpened, setNavOpened] = useState(false);
+  const [immersive, setImmersive] = useState(false);
   const [exporting, setExporting] = useState(false), [format, setFormat] = useState<'txt' | 'md'>('txt');
   const project = store.state.projects.find(p => p.id === store.state.activeProjectId);
   const projectRoute = ['write', 'details', 'characters', 'world', 'outline', 'memory'].includes(route);
   const missing = route === 'write' && project ? missingWritingRequirements(project) : [];
+  const isImmersive = immersive && route === 'write' && !!project && !missing.length;
   const navigate = (next: Route, projectId = store.stateRef.current.activeProjectId) => {
     if (next === 'write') { store.update(s => { openWriting(s, projectId); }); setFocusRequest(n => n + 1); }
+    else setImmersive(false);
     setJump(undefined); setFocusJob(undefined); setRoute(next); setNavOpened(false);
   };
   const open = (id: string) => { setAssistantOpen(false); navigate('write', id); };
@@ -57,8 +60,9 @@ function App() {
   const openTask = (job: Job) => {
     setJump(undefined);
     if (job.projectId && store.state.projects.some(p => p.id === job.projectId)) store.update(s => { s.activeProjectId = job.projectId; });
-    if (job.novelChat) { setRoute('outline'); setAssistantOpen(true); setNavOpened(false); return; }
+    if (job.novelChat) { setImmersive(false); setRoute('outline'); setAssistantOpen(true); setNavOpened(false); return; }
     const next: Route = job.creationTask && store.state.creationDraft?.id === job.creationTask.draftId ? 'create' : job.creationTask ? job.creationTask.stage === 'outline' ? 'outline' : 'details' : job.training ? 'training' : ['scan', 'analyze', 'style', 'collect'].includes(job.kind) ? 'research' : job.kind === 'prepare' ? 'details' : job.kind === 'memory' ? 'memory' : job.kind === 'plan' && !job.steps.some(s => s.chapterId) ? 'outline' : 'write';
+    if (next !== 'write') setImmersive(false);
     setRoute(next); setFocusJob({ ...job }); setFocusRequest(n => n + 1); setNavOpened(false);
   };
   const restore = async () => { try { const files = await pickFiles(); if (files[0]) await store.replace(parseWorkspace(new TextDecoder().decode(files[0].bytes))); } catch (e) { store.notify(String(e)); } };
@@ -68,7 +72,7 @@ function App() {
   const nav = (id: Route, Icon: AppIcon) => <NavLink component="button" key={id} label={names[id]} leftSection={<Icon size={21} />} active={route === id} onClick={() => navigate(id)} aria-current={route === id ? 'page' : undefined} />;
   if (store.loadError) return <Stack className="load-screen" align="center" justify="center"><Feather size={32} /><Title order={1}>数据加载失败</Title><Text c="red.8">{store.loadError}</Text><Button onClick={() => location.reload()}>重试</Button><Button onClick={() => setBackupHistory(true)}>从自动备份恢复</Button><Button onClick={() => void restore()}>从备份文件恢复</Button><ModalPresence>{backupHistory && <BackupHistory store={store} onClose={() => setBackupHistory(false)} />}</ModalPresence></Stack>;
   if (!store.loaded) return <Stack className="load-screen" align="center" justify="center"><Loader color="story" /><Text>加载中…</Text></Stack>;
-  return <AppShell navbar={{ width: 220, breakpoint: 'sm', collapsed: { mobile: !navOpened } }} padding={0}>
+  return <AppShell navbar={{ width: 220, breakpoint: 'sm', collapsed: { mobile: !navOpened, desktop: isImmersive } }} padding={0}>
     <AppShell.Navbar p="sm">
       <Group justify="space-between" mb="lg" px="xs" pt="sm">
         <TaskList jobs={store.state.jobs} onOpen={openTask} onClearFinished={() => store.update(s => clearFinishedTasksFromList(s.jobs))} />
@@ -88,13 +92,13 @@ function App() {
       <AppShell.Section pt="lg">{nav('settings', Settings2)}<Text size="xs" c="dimmed" ta="center" pt="md">StoryAgent{appVersion && ` ${appVersion}`}</Text></AppShell.Section>
     </AppShell.Navbar>
     <AppShell.Main className="main-shell">
-      <Group component="header" justify="flex-end" wrap="nowrap" className="app-header">
+      {!isImmersive && <Group component="header" justify="flex-end" wrap="nowrap" className="app-header">
         <Box hiddenFrom="sm" mr="auto"><IconButton icon={List} label="打开导航" onClick={() => setNavOpened(true)} /></Box>
         {projectRoute && project && <Button onClick={() => setSearchOpen(true)}>全书搜索</Button>}
         {projectRoute && project && <Button primary icon={Sparkles} onClick={() => setAssistantOpen(true)}>小说 AI</Button>}
         {projectRoute && project && <Button icon={Download} onClick={() => setExporting(true)}>导出</Button>}
         <AppUpdateButton store={store} onVersion={setAppVersion} />
-      </Group>
+      </Group>}
       <Box className="main-content"><Suspense fallback={<Center h="100%" w="100%" role="status" aria-label="加载中"><Loader /></Center>}>
         {route === 'projects' && <Projects store={store} onOpen={open} onCreate={() => navigate('create')} />}
         {route === 'create' && <NovelCreation store={store} genre={novelGenre} onGenreChange={setNovelGenre} idea={novelIdea} onIdeaChange={setNovelIdea} onBack={() => navigate('projects')} onOpen={id => { setNovelIdea(''); setNovelGenre(''); open(id); }} onSettings={() => navigate('settings')} />}
@@ -108,7 +112,7 @@ function App() {
               ))}</Stack>
             </Paper>
           </Center>
-        ) : <Writing key={project.id + focusRequest} focusJobId={focusJob?.id} project={project} store={store} focusRange={jump?.range} focusChapterId={jump?.id ?? focusJob?.steps.find(s => s.chapterId)?.chapterId} onSettings={() => navigate('settings')} />)}
+        ) : <Writing key={project.id + focusRequest} focusJobId={focusJob?.id} project={project} store={store} focusRange={jump?.range} focusChapterId={jump?.id ?? focusJob?.steps.find(s => s.chapterId)?.chapterId} immersive={isImmersive} onImmersiveChange={setImmersive} onSettings={() => navigate('settings')} />)}
         {['details', 'world', 'outline', 'memory'].includes(route) && project && <Knowledge onOpenChapter={openChapter} key={project.id + route + focusRequest} focusJobId={focusJob?.id} project={project} store={store} mode={route as 'details' | 'world' | 'outline' | 'memory'} onSettings={() => navigate('settings')} />}
         {route === 'characters' && project && <Characters key={project.id} project={project} store={store} />}
         {route === 'research' && <Research key={focusRequest} store={store} onSettings={() => navigate('settings')} focusJobId={focusJob?.id} />}

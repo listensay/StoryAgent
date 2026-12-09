@@ -1,7 +1,8 @@
 .writing-desk {
-  --directory-width: clamp(184px, 13vw, 232px);
-  --tools-width: clamp(340px, 27vw, 490px);
+  --directory-width: 220px;
+  --tools-width: 420px;
   --desk-line: var(--mantine-color-gray-2);
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
@@ -9,17 +10,117 @@
   min-width: 0;
   background: var(--mantine-color-white);
 }
+.writing-desk[data-resizing] { user-select: none; cursor: col-resize; }
 .writing-desk[data-directory] { grid-template-columns: var(--directory-width) minmax(0, 1fr); }
 .writing-desk[data-tools] { grid-template-columns: minmax(0, 1fr) var(--tools-width); }
 .writing-desk[data-directory][data-tools] { grid-template-columns: var(--directory-width) minmax(0, 1fr) var(--tools-width); }
 .writing-desk .chapter-list { min-width: 0; }
-.manuscript { overflow: hidden; }
-.manuscript .chapter-title-row, .manuscript-editor { width: min(100%, 52rem); align-self: center; }
+.desk-resizer {
+  position: absolute; top: 0; bottom: 0; width: 8px; z-index: 12; cursor: col-resize; touch-action: none;
+  display: flex; justify-content: center; outline: none;
+}
+.desk-resizer::after {
+  content: ''; width: 2px; height: 100%; background: transparent; transition: background-color 120ms ease;
+}
+.desk-resizer:hover::after, .desk-resizer:focus-visible::after, .desk-resizer[data-active]::after {
+  background: var(--mantine-color-story-5);
+}
+.manuscript { overflow: hidden; background: var(--manuscript-bg, #e8f1e6); color: var(--manuscript-fg, var(--mantine-color-black)); color-scheme: var(--manuscript-scheme, light); }
+.manuscript .editor-toolbar { border-bottom-color: var(--manuscript-line, rgba(0, 0, 0, 0.06)); }
+.manuscript .editor-footer { border-top-color: var(--manuscript-line, rgba(0, 0, 0, 0.06)); color: var(--manuscript-muted, var(--story-muted)); }
+.manuscript .mantine-Button-root[data-variant="default"] {
+  background-color: var(--manuscript-btn-bg, rgba(0, 0, 0, 0.045));
+  color: var(--manuscript-fg, var(--mantine-color-black));
+  border-color: var(--manuscript-btn-bd, rgba(0, 0, 0, 0.10));
+}
+.manuscript .mantine-Button-root[data-variant="default"]:hover:not(:disabled, [data-disabled]) {
+  background-color: var(--manuscript-btn-hover, rgba(0, 0, 0, 0.085));
+}
+.manuscript .mantine-Button-root[data-variant="filled"] {
+  background-color: var(--manuscript-primary-bg, #3C443E);
+  color: var(--manuscript-primary-fg, #FFFFFF);
+  border-color: transparent;
+}
+.manuscript .mantine-Button-root[data-variant="filled"]:hover:not(:disabled, [data-disabled]) {
+  background-color: var(--manuscript-primary-hover, #2D342F);
+}
+.manuscript .mantine-Button-root:disabled,
+.manuscript .mantine-Button-root[data-disabled] {
+  opacity: 0.45;
+  background-color: transparent;
+  color: var(--manuscript-muted, var(--story-muted));
+  border-color: var(--manuscript-line, rgba(0, 0, 0, 0.06));
+}
+.manuscript .mantine-ActionIcon-root {
+  color: var(--manuscript-fg, var(--mantine-color-black));
+}
+.manuscript .mantine-ActionIcon-root:hover:not(:disabled, [data-disabled]) {
+  background-color: var(--manuscript-btn-hover, rgba(0, 0, 0, 0.085));
+}
+.manuscript .mantine-Loader-root {
+  --loader-color: var(--manuscript-fg, var(--mantine-color-black));
+}
+.writing-desk[data-immersive] .manuscript .editor-toolbar,
+.writing-desk[data-immersive] .manuscript .editor-footer {
+  border-color: transparent;
+  opacity: 0.42;
+  transition: opacity 180ms ease;
+}
+.writing-desk[data-immersive] .manuscript .editor-toolbar:hover,
+.writing-desk[data-immersive] .manuscript .editor-toolbar:focus-within,
+.writing-desk[data-immersive] .manuscript .editor-footer:hover,
+.writing-desk[data-immersive] .manuscript .editor-footer:focus-within {
+  opacity: 1;
+}
+.writing-desk[data-immersive] .manuscript .chapter-title-row,
+.writing-desk[data-immersive] .manuscript .manuscript-editor-wrap {
+  width: min(100%, 54rem);
+}
+.writing-desk[data-immersive] .manuscript .chapter-title-row {
+  padding-top: 28px;
+}
+.writing-desk[data-immersive] .manuscript .chapter-title-row .mantine-Button-root {
+  opacity: 0.45;
+  transition: opacity 180ms ease;
+}
+.writing-desk[data-immersive] .manuscript .chapter-title-row .mantine-Button-root:hover,
+.writing-desk[data-immersive] .manuscript .chapter-title-row .mantine-Button-root:focus-visible,
+.writing-desk[data-immersive] .manuscript .chapter-title-row .mantine-Button-root[aria-expanded="true"] {
+  opacity: 1;
+}
+.manuscript .chapter-title-row, .manuscript-editor-wrap { width: min(100%, 52rem); align-self: center; }
 .manuscript .chapter-title-row { flex-wrap: nowrap; }
+.manuscript-editor-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .manuscript-editor, .outline-editor { flex: 1; min-height: 0; }
 .manuscript-editor .mantine-Textarea-wrapper, .outline-editor .mantine-Textarea-wrapper { height: 100%; }
 .manuscript-editor .mantine-Textarea-input, .outline-editor .mantine-Textarea-input {
   height: 100%; min-height: 0; resize: none; padding: 16px 28px 28px; font-size: 16px; line-height: 2; overscroll-behavior: contain;
+}
+.manuscript .manuscript-editor .mantine-Textarea-input {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.manuscript .manuscript-editor .mantine-Textarea-input::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.manuscript-scrollbar-thumb {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  width: 6px;
+  border-radius: 999px;
+  background-color: var(--manuscript-scroll-thumb, rgba(0, 0, 0, 0.16));
+  opacity: 0.72;
+  transition: opacity 150ms ease, background-color 150ms ease;
+  cursor: pointer;
+  touch-action: none;
+}
+.manuscript-scrollbar-thumb:hover,
+.manuscript-scrollbar-thumb[data-dragging] {
+  opacity: 1;
+  background-color: var(--manuscript-scroll-thumb-hover, rgba(0, 0, 0, 0.28));
 }
 .writing-tools {
   display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden;
@@ -44,6 +145,7 @@
     min-height: 534px;
   }
   .writing-tools { border-inline-start: 0; border-top: 1px solid var(--desk-line); }
+  .desk-resizer { display: none; }
   .tools-heading { padding: 4px 12px; }
   .writing-tools .writing-chat-composer { max-height: 46%; }
   .writing-tools .writing-chat-scroll, .writing-tools .writing-result-scroll { min-height: 50px; }
@@ -52,4 +154,11 @@
 @media (max-width: 680px) {
   .manuscript-editor .mantine-Textarea-input { padding-inline: 18px; }
   .manuscript .editor-toolbar { min-height: 48px; padding-block: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .desk-resizer::after,
+  .manuscript-scrollbar-thumb,
+  .writing-desk[data-immersive] .manuscript .editor-toolbar,
+  .writing-desk[data-immersive] .manuscript .editor-footer,
+  .writing-desk[data-immersive] .manuscript .chapter-title-row .mantine-Button-root { transition: none; }
 }
