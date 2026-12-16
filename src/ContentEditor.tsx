@@ -1,5 +1,5 @@
 import { Button, Portal, Textarea } from '@mantine/core';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { Sparkles } from './icons';
 import { hasTextSelection, selectionAnchor, type PolishSelection, type TextSelection } from './selectionPolish';
 import type { Chapter } from './domain';
@@ -45,7 +45,7 @@ function revealRange(input: HTMLTextAreaElement, range: TextSelection) {
   input.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
-export function ContentEditor({ value, onChange, onSelectionChange, onPositionChange, initialPosition, focusRange, onPolish, busy, readOnly, fontSize = DEFAULT_EDITOR_FONT_SIZE, textColor, placeholderColor }: {
+export function ContentEditor({ value, onChange, onSelectionChange, onPositionChange, initialPosition, focusRange, onPolish, busy, readOnly, fontSize = DEFAULT_EDITOR_FONT_SIZE, textColor, placeholderColor, polishTheme }: {
   value: string;
   onChange: (value: string, position: EditorPosition) => void;
   onSelectionChange: (selection: TextSelection) => void;
@@ -58,6 +58,7 @@ export function ContentEditor({ value, onChange, onSelectionChange, onPositionCh
   fontSize?: number;
   textColor?: string;
   placeholderColor?: string;
+  polishTheme?: { bg: string; hover: string; fg: string; bd: string };
 }) {
   const editor = useRef<HTMLTextAreaElement>(null), button = useRef<HTMLButtonElement>(null), thumb = useRef<HTMLDivElement>(null);
   const dragging = useRef(false), initial = useRef(initialPosition), source = useRef(value);
@@ -207,9 +208,12 @@ export function ContentEditor({ value, onChange, onSelectionChange, onPositionCh
       />
       <div ref={thumb} aria-hidden="true" className="manuscript-scrollbar-thumb" onPointerDown={startThumbDrag} />
     </div>
-    {anchor && <Portal><Button ref={button} leftSection={<Sparkles size={18} />} variant="default" size="sm" w={112} h={36}
+    {anchor && <Portal><Button ref={button} className="manuscript-polish-button" leftSection={<Sparkles size={18} />} variant="default" size="sm" w={112} h={36}
       disabled={busy} aria-label="AI 润色"
-      style={{ position: 'fixed', left: anchor.left, top: anchor.top, zIndex: 190, boxShadow: 'var(--mantine-shadow-md)' }}
+      style={{
+        position: 'fixed', left: anchor.left, top: anchor.top, zIndex: 190, boxShadow: 'var(--mantine-shadow-md)',
+        ...(polishTheme ? { '--polish-bg': polishTheme.bg, '--polish-hover': polishTheme.hover, '--polish-fg': polishTheme.fg, '--polish-bd': polishTheme.bd } : {}),
+      } as CSSProperties}
       onMouseDown={event => event.preventDefault()}
       onBlur={dismiss}
       onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); dismiss(); editor.current?.focus(); } }}

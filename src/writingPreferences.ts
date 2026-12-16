@@ -81,6 +81,8 @@ export function manuscriptContrast(backgroundColor: string) {
     primaryBg: mixHex(textColor, normalized, 0.84),
     primaryHover: mixHex(textColor, normalized, 0.94),
     primaryFg: '#1A1D21',
+    floatingBg: mixHex(textColor, normalized, 0.12),
+    floatingHover: mixHex(textColor, normalized, 0.20),
     scrollThumb: 'rgba(255, 255, 255, 0.20)',
     scrollThumbHover: 'rgba(255, 255, 255, 0.34)',
   } : {
@@ -96,6 +98,8 @@ export function manuscriptContrast(backgroundColor: string) {
     primaryBg: mixHex(textColor, normalized, 0.82),
     primaryHover: mixHex(textColor, normalized, 0.92),
     primaryFg: '#FFFFFF',
+    floatingBg: mixHex(textColor, normalized, 0.06),
+    floatingHover: mixHex(textColor, normalized, 0.11),
     scrollThumb: 'rgba(0, 0, 0, 0.16)',
     scrollThumbHover: 'rgba(0, 0, 0, 0.28)',
   };

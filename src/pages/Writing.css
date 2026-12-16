@@ -122,6 +122,21 @@
   opacity: 1;
   background-color: var(--manuscript-scroll-thumb-hover, rgba(0, 0, 0, 0.28));
 }
+.manuscript-polish-button {
+  background-color: var(--polish-bg, #dce5da);
+  color: var(--polish-fg, #222222);
+  border-color: var(--polish-bd, rgba(0, 0, 0, 0.10));
+}
+.manuscript-polish-button:hover:not(:disabled, [data-disabled]) {
+  background-color: var(--polish-hover, #cfd9cd);
+}
+.manuscript-polish-button:disabled,
+.manuscript-polish-button[data-disabled] {
+  opacity: 0.55;
+  background-color: var(--polish-bg, #dce5da);
+  color: var(--polish-fg, #222222);
+  border-color: var(--polish-bd, rgba(0, 0, 0, 0.10));
+}
 .writing-tools {
   display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden;
   border-inline-start: 1px solid var(--desk-line); background: var(--mantine-color-white);

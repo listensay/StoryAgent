@@ -9,6 +9,7 @@ import { generateSkillComposition, generateSkillResearch, skillSnapshot } from '
 import { selectSkillResources } from './skillResources';
 import { createWritingSkillTools } from './writingSkillTools';
 import { readReview, reviewReport, type ReviewIssue } from './reviewData';
+import { applyReviewRevision } from './reviewRevision';
 import { archiveLegacyNotes, memoryContext } from './memory';
 import { captureJobPins } from './skillVersions';
 import { revisionRulePrompt, type RevisionDifference } from './revisionFeedback';
@@ -23,7 +24,7 @@ import { createCreationRound, creationContextKey, finishCreationRound, newCreati
 import { type CreationStage } from './novelCreationData';
 import { acceptPlanning, hasPlanningChanges, parsePlanningResult, planningSnapshot } from './planning';
 import { acceptNovel, applyNovelResult, hasNovelChanges, novelBefore, novelSnapshot, parseNovelResult, recoverNovelJobs, undoNovel } from './novelAssistant';
-import { applySelectionPolish, selectionPolishPrompt, type PolishSelection } from './selectionPolish';
+import { applySelectionPolish, selectionPolishPrompt, type PolishSelection, type TextSelection } from './selectionPolish';
 import { requireWritingReady } from './writingRequirements';
 export { parseMemory } from './jobWorkflow';
 
@@ -375,6 +376,24 @@ export function useWorkspace() {
       return { text: text.trim(), hash: contentHash(chapter.content) };
     } finally { controllers.current.delete(key); }
   }, [requests]);
+  const applyReviewIssue = useCallback((projectId: string, chapterId: string, jobId: string, stepId: string, issueId: string, range: TextSelection, expectedContent: string, replacement: string) => {
+    if (restarting.current) throw new Error('正在更新软件');
+    if (controllers.current.has(`polish:${chapterId}`)) throw new Error('请等待正文润色完成');
+    update(s => {
+      requireIdleWriting(s.jobs, projectId, [chapterId]);
+      const project = s.projects.find(p => p.id === projectId);
+      requireWritingReady(project);
+      const index = project.chapters.findIndex(c => c.id === chapterId);
+      if (index < 0) throw new Error('章节已移除');
+      const updated = applyReviewRevision(project.chapters[index], range, expectedContent, replacement);
+      project.chapters[index] = updated;
+      project.updatedAt = now();
+      const issue = s.jobs.find(j => j.id === jobId && j.projectId === projectId)?.steps.find(v => v.id === stepId)?.reviewIssues?.find(item => item.id === issueId);
+      if (!issue) throw new Error('审稿或章节已移除');
+      issue.status = 'resolved';
+      issue.resolvedHash = contentHash(updated.content);
+    });
+  }, [update]);
   const cancelPolish = useCallback((chapterId: string) => { controllers.current.get(`polish:${chapterId}`)?.abort(); }, []);
   const saveChapter = useCallback(async (projectId: string, chapterId: string) => {
     const key = `${projectId}:${chapterId}`;
@@ -646,7 +665,7 @@ export function useWorkspace() {
     return true;
   }, [canUpdate]);
   const cancelUpdate = useCallback(() => { restarting.current = false; setQueueTick(tick => tick + 1); }, []);
-  return { state, stateRef, loaded, saveStatus, loadError, message, messageId, notify, update, rememberPosition, setAISelection, launch, suggestRevisionRules, recheckIssue, polishChapter, cancelPolish, polishingChapters, saveChapter, reextractSkill, startNovelCreation, discardNovelCreation, generateNovelOptions, selectNovelOption, advanceNovelCreation, backNovelCreation, finishNovelCreation, collect, collectArticles, scoreTraining, generateTrainingFeedback, continueTraining, stop, resumeJob, accept, undoNovelAdjustment, replace, canUpdate, prepareUpdate, cancelUpdate };
+  return { state, stateRef, loaded, saveStatus, loadError, message, messageId, notify, update, rememberPosition, setAISelection, launch, suggestRevisionRules, recheckIssue, applyReviewIssue, polishChapter, cancelPolish, polishingChapters, saveChapter, reextractSkill, startNovelCreation, discardNovelCreation, generateNovelOptions, selectNovelOption, advanceNovelCreation, backNovelCreation, finishNovelCreation, collect, collectArticles, scoreTraining, generateTrainingFeedback, continueTraining, stop, resumeJob, accept, undoNovelAdjustment, replace, canUpdate, prepareUpdate, cancelUpdate };
 }
 export type Store = ReturnType<typeof useWorkspace>;
 export type { Job };
