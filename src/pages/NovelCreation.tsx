@@ -1,23 +1,55 @@
-import { Alert, Center, Group, Loader, SimpleGrid, Stack, Stepper, TagsInput, Text } from '@mantine/core';
-import { useEffect, useState } from 'react';
+import { Alert, Center, Divider, Group, Loader, SimpleGrid, Stack, Stepper, TagsInput, Text } from '@mantine/core';
+import { useEffect, useState, type FormEvent } from 'react';
 import { AIControls } from '../AIControls';
-import { Badge, Button, Confirm, Modal, ModalPresence, Paper, Textarea, Title } from '../components';
-import { Check, Pause, RefreshCw, Settings2, Sparkles } from '../icons';
+import { Badge, Button, Confirm, IconButton, Modal, ModalPresence, NumberInput, OptionTabs, Paper, Select, TextInput, Textarea, Title } from '../components';
+import { uid, type Project } from '../domain';
+import { Check, Pause, Plus, RefreshCw, Settings2, Sparkles, Trash2 } from '../icons';
 import { Markdown } from '../Markdown';
-import { creationContextKey, creationGenre, selectedCreationOption } from '../novelCreation';
+import { creationContextKey, creationGenre, defaultManualTargetWords, selectedCreationOption } from '../novelCreation';
 import { creationStageNames, type CreationOption, type CreationStage } from '../novelCreationData';
 import { type Store } from '../useWorkspace';
 import { useAIScroll } from '../useAIScroll';
+import { genreTags, preparationFields } from '../writingRequirements';
 
+type CreationMode = 'ai' | 'manual';
+type ManualCharacterRow = { id: string; name: string; body: string };
+type ManualForm = {
+  title: string;
+  genre: string;
+  form: Project['form'];
+  targetWords: number | string;
+  theme: string;
+  audience: string;
+  synopsis: string;
+  setting: string;
+  outline: string;
+  characters: ManualCharacterRow[];
+};
+const emptyManualForm = (): ManualForm => ({
+  title: '',
+  genre: '',
+  form: 'long',
+  targetWords: defaultManualTargetWords('long'),
+  theme: '',
+  audience: '',
+  synopsis: '',
+  setting: '',
+  outline: '',
+  characters: [],
+});
 const stages: CreationStage[] = ['genre', 'core', 'outline'];
 const optionSummary = (option: CreationOption) => option.stage === 'genre' ? option.premise : option.stage === 'core' ? option.synopsis : option.summary;
 
 export function NovelCreation({ store, genre, onGenreChange, idea, onIdeaChange, onBack, onOpen, onSettings }: { store: Store; genre: string; onGenreChange: (genre: string) => void; idea: string; onIdeaChange: (idea: string) => void; onBack: () => void; onOpen: (id: string) => void; onSettings: () => void }) {
   const draft = store.state.creationDraft;
+  const [mode, setMode] = useState<CreationMode>('ai');
   const [feedback, setFeedback] = useState('');
   const [restart, setRestart] = useState(false);
   const [aiOpen, setAIOpen] = useState(false);
   const [preview, setPreview] = useState<CreationOption>();
+  const [manual, setManual] = useState<ManualForm>(emptyManualForm);
+  const [manualGenreSearch, setManualGenreSearch] = useState('');
+  const [manualError, setManualError] = useState('');
   const { contentRef, scrollToBottom } = useAIScroll();
   const ai = store.state.aiSelection;
   const configured = !!ai.providerId && !!ai.model;
@@ -29,18 +61,130 @@ export function NovelCreation({ store, genre, onGenreChange, idea, onIdeaChange,
   const perform = (action: () => void) => { try { action(); } catch (error) { store.notify(error instanceof Error ? error.message : String(error)); } };
   useEffect(() => { setFeedback(''); setPreview(undefined); }, [stage]);
   useEffect(() => { if (draft?.stage === 'genre') { onGenreChange(creationGenre(draft)); onIdeaChange(draft.idea); } }, [draft?.id, stage]);
-  useEffect(() => { scrollToBottom(); }, [stage, rounds.length, scrollToBottom]);
-  useEffect(() => { if (generating) scrollToBottom(); }, [generating, scrollToBottom]);
+  useEffect(() => { if (mode === 'ai') scrollToBottom(); }, [mode, stage, rounds.length, scrollToBottom]);
+  useEffect(() => { if (mode === 'ai' && generating) scrollToBottom(); }, [mode, generating, scrollToBottom]);
   const choose = (option: CreationOption) => perform(() => { store.selectNovelOption(option.id); setPreview(undefined); });
   const send = () => perform(() => { store.generateNovelOptions(feedback); setFeedback(''); });
+  const updateManual = (patch: Partial<ManualForm>) => {
+    setManualError('');
+    setManual(current => ({ ...current, ...patch }));
+  };
+  const updateManualForm = (nextForm: Project['form']) => {
+    setManualError('');
+    setManual(current => {
+      const previousDefault = defaultManualTargetWords(current.form);
+      const currentWords = typeof current.targetWords === 'number' ? current.targetWords : Number(current.targetWords.replace(/,/g, ''));
+      const nextTargetWords = current.targetWords !== '' && currentWords === previousDefault ? defaultManualTargetWords(nextForm) : current.targetWords;
+      return { ...current, form: nextForm, targetWords: nextTargetWords };
+    });
+  };
+  const addCharacter = () => {
+    setManualError('');
+    setManual(current => ({ ...current, characters: [...current.characters, { id: uid(), name: '', body: '' }] }));
+  };
+  const updateCharacter = (id: string, patch: Partial<Omit<ManualCharacterRow, 'id'>>) => {
+    setManualError('');
+    setManual(current => ({ ...current, characters: current.characters.map(item => item.id === id ? { ...item, ...patch } : item) }));
+  };
+  const removeCharacter = (id: string) => {
+    setManualError('');
+    setManual(current => ({ ...current, characters: current.characters.filter(item => item.id !== id) }));
+  };
+  const switchMode = (next: string) => {
+    const target: CreationMode = next === 'manual' ? 'manual' : 'ai';
+    if (target === 'manual') {
+      const inheritedGenre = genreTags(genre.trim() || (draft ? creationGenre(draft) : '')).join('、').slice(0, 200);
+      if (inheritedGenre && !manualGenreSearch.trim()) {
+        setManual(current => genreTags(current.genre).length === 0 ? { ...current, genre: inheritedGenre } : current);
+      }
+      setManualError('');
+    }
+    setMode(target);
+  };
+  const submitManual = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const submittedGenre = [manual.genre, manualGenreSearch].filter(Boolean).join('、');
+    const targetWords = typeof manual.targetWords === 'number'
+      ? manual.targetWords
+      : manual.targetWords.trim() ? Number(manual.targetWords.replace(/,/g, '')) : Number.NaN;
+    try {
+      const id = store.createManualNovel({
+        title: manual.title,
+        genre: submittedGenre,
+        form: manual.form,
+        targetWords,
+        theme: manual.theme,
+        audience: manual.audience,
+        synopsis: manual.synopsis,
+        setting: manual.setting,
+        outline: manual.outline,
+        characters: manual.characters.map(({ name, body }) => ({ name, body })),
+      });
+      setManual(emptyManualForm());
+      setManualGenreSearch('');
+      setManualError('');
+      onOpen(id);
+    } catch (error) {
+      setManualError(error instanceof Error ? error.message : String(error));
+    }
+  };
   const settings = <Modal title="AI 设置" opened={aiOpen} onClose={() => setAIOpen(false)} footer={<Button primary onClick={() => setAIOpen(false)}>完成</Button>}><AIControls providers={store.state.providers} value={ai} onChange={store.setAISelection} onSettings={onSettings} /></Modal>;
 
   return <Stack ref={contentRef} className="page" gap="lg">
-    <Group justify="space-between"><Title order={2}>新建小说</Title><Group gap="sm">{draft && <Button disabled={!!active} onClick={() => setRestart(true)}>重新开始</Button>}<Button icon={Settings2} onClick={() => setAIOpen(true)}>AI 设置</Button><Button onClick={onBack}>返回小说</Button></Group></Group>
-    <Stepper active={stages.indexOf(stage)} onStepClick={index => { if (index < stages.indexOf(stage)) perform(() => store.backNovelCreation(stages[index])); }} allowNextStepsSelect={false} completedIcon={<Check size={18} />} styles={{ stepLabel: { fontSize: 14 }, stepIcon: { fontSize: 14 }, step: { cursor: active ? 'default' : undefined } }}>
-      {stages.map(item => <Stepper.Step key={item} label={item === 'genre' ? '创作方向' : creationStageNames[item]} disabled={!!active} />)}
-    </Stepper>
-    {!draft || stage === 'genre' ? <Paper w="100%" maw={640} mx="auto" mt="auto" p="lg"><Stack gap="md"><TagsInput label="题材" placeholder="例如：修仙、文化入侵、轻松喜剧" value={genre.split(/[、，,；;\n]+/).map(value => value.trim()).filter(Boolean)} onChange={values => onGenreChange(values.join('、').slice(0, 200))} splitChars={['、', '，', ',', '；', ';']} maxLength={200} data-autofocus disabled={!!active} /><Textarea label="小说想法" placeholder="故事的主角、背景或想表达的想法" value={idea} onChange={event => onIdeaChange(event.currentTarget.value)} autosize minRows={3} maxRows={6} maxLength={8000} disabled={!!active} />
+    <Group justify="space-between">
+      <Title order={2}>新建小说</Title>
+      <Group gap="sm">
+        {mode === 'ai' && draft && <Button disabled={!!active} onClick={() => setRestart(true)}>重新开始</Button>}
+        {mode === 'ai' && <Button icon={Settings2} onClick={() => setAIOpen(true)}>AI 设置</Button>}
+        <Button onClick={onBack}>返回小说</Button>
+      </Group>
+    </Group>
+    <OptionTabs label="创建方式" value={mode} onChange={switchMode} options={[{ value: 'ai', label: 'AI 生成' }, { value: 'manual', label: '手动输入' }]} />
+    {mode === 'manual' ? <Paper component="form" noValidate w="100%" maw={880} mx="auto" p="lg" onSubmit={submitManual}>
+      <Stack gap="lg">
+        <TextInput label={preparationFields.title} required maxLength={200} placeholder="小说书名" data-autofocus value={manual.title} onChange={event => updateManual({ title: event.currentTarget.value })} />
+        <Group align="flex-start" gap="md">
+          <TagsInput label={preparationFields.genre} required placeholder="例如：修仙、悬疑" value={genreTags(manual.genre)} searchValue={manualGenreSearch} onSearchChange={value => { setManualGenreSearch(value); setManualError(''); }} onChange={values => updateManual({ genre: values.join('、') })} splitChars={['、', '，', ',', '；', ';']} maxLength={200} style={{ flex: 1, minWidth: 240 }} />
+          <Stack gap={0} w={140} maw="100%">
+            <Select label={preparationFields.form} required value={manual.form} onChange={value => { if (value === 'long' || value === 'short') updateManualForm(value); }} options={[{ value: 'long', label: '长篇' }, { value: 'short', label: '短篇' }]} />
+          </Stack>
+          <NumberInput label={preparationFields.targetWords} required min={1} allowNegative={false} allowDecimal={false} thousandSeparator w={200} maw="100%" value={manual.targetWords} onChange={value => updateManual({ targetWords: value })} />
+        </Group>
+        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
+          <Textarea label={preparationFields.theme} placeholder="故事核心表达" autosize minRows={2} maxRows={5} value={manual.theme} onChange={event => updateManual({ theme: event.currentTarget.value })} />
+          <Textarea label={preparationFields.audience} placeholder="目标读者群体" autosize minRows={2} maxRows={5} value={manual.audience} onChange={event => updateManual({ audience: event.currentTarget.value })} />
+        </SimpleGrid>
+        <Textarea label={preparationFields.synopsis} placeholder="故事梗概与主要看点" autosize minRows={3} maxRows={8} value={manual.synopsis} onChange={event => updateManual({ synopsis: event.currentTarget.value })} />
+        <Textarea label="核心设定" placeholder="世界背景、核心规则与主要冲突" autosize minRows={3} maxRows={8} value={manual.setting} onChange={event => updateManual({ setting: event.currentTarget.value })} />
+        <Textarea label="故事总纲" placeholder="主线发展、关键转折与结局" autosize minRows={4} maxRows={10} value={manual.outline} onChange={event => updateManual({ outline: event.currentTarget.value })} />
+        <Divider />
+        <Stack gap="md">
+          <Group justify="space-between">
+            <Title order={3}>主要人物</Title>
+            <Button type="button" icon={Plus} onClick={addCharacter}>添加人物</Button>
+          </Group>
+          {manual.characters.map((character, index) => (
+            <Paper key={character.id} p="md" shadow="none">
+              <Stack gap="sm">
+                <Group align="flex-end" wrap="nowrap" gap="sm">
+                  <TextInput label="姓名" placeholder="人物姓名" style={{ flex: 1 }} value={character.name} onChange={event => updateCharacter(character.id, { name: event.currentTarget.value })} />
+                  <IconButton type="button" icon={Trash2} label={`删除${character.name.trim() || `第 ${index + 1} 位人物`}`} onClick={() => removeCharacter(character.id)} />
+                </Group>
+                <Textarea label="人物设定" placeholder="身份、性格、目标与关键背景" autosize minRows={2} maxRows={6} value={character.body} onChange={event => updateCharacter(character.id, { body: event.currentTarget.value })} />
+              </Stack>
+            </Paper>
+          ))}
+        </Stack>
+        {manualError && <Alert color="red" role="alert">{manualError}</Alert>}
+        <Group justify="flex-end">
+          <Button type="submit" primary>创建小说</Button>
+        </Group>
+      </Stack>
+    </Paper> : <>
+      <Stepper active={stages.indexOf(stage)} onStepClick={index => { if (index < stages.indexOf(stage)) perform(() => store.backNovelCreation(stages[index])); }} allowNextStepsSelect={false} completedIcon={<Check size={18} />} styles={{ stepLabel: { fontSize: 14 }, stepIcon: { fontSize: 14 }, step: { cursor: active ? 'default' : undefined } }}>
+        {stages.map(item => <Stepper.Step key={item} label={item === 'genre' ? '创作方向' : creationStageNames[item]} disabled={!!active} />)}
+      </Stepper>
+      {!draft || stage === 'genre' ? <Paper w="100%" maw={640} mx="auto" mt="auto" p="lg"><Stack gap="md"><TagsInput label="题材" placeholder="例如：修仙、文化入侵、轻松喜剧" value={genreTags(genre)} onChange={values => onGenreChange(values.join('、').slice(0, 200))} splitChars={['、', '，', ',', '；', ';']} maxLength={200} data-autofocus disabled={!!active} /><Textarea label="小说想法" placeholder="故事的主角、背景或想表达的想法" value={idea} onChange={event => onIdeaChange(event.currentTarget.value)} autosize minRows={3} maxRows={6} maxLength={8000} disabled={!!active} />
       {!configured && <AIControls providers={store.state.providers} value={ai} onChange={store.setAISelection} onSettings={onSettings} columns={2} />}
       <Group justify="flex-end">{active && <Button icon={Pause} onClick={() => store.stop(active.id)}>停止生成</Button>}<Button primary icon={Sparkles} disabled={!genre.trim() || !idea.trim() || !configured || !!active} onClick={() => perform(() => store.startNovelCreation(genre, idea))}>生成核心设定</Button></Group>
     </Stack></Paper> : <>
@@ -64,6 +208,7 @@ export function NovelCreation({ store, genre, onGenreChange, idea, onIdeaChange,
           <Button primary disabled={!selected || !!active || (stage !== 'outline' && !configured)} onClick={() => perform(() => { if (stage === 'outline') onOpen(store.finishNovelCreation()); else store.advanceNovelCreation(); })}>{stage === 'core' ? '生成总纲' : '创建小说'}</Button>
         </Group>
       </Stack></Paper>
+    </>}
     </>}
     {settings}
     <ModalPresence>{restart && draft && <Confirm title="重新开始" content="当前创建草稿及候选方案将被清除。" onClose={() => setRestart(false)} onConfirm={() => perform(() => { store.discardNovelCreation(); onGenreChange(creationGenre(draft)); onIdeaChange(draft.idea); setFeedback(''); })} />}</ModalPresence>

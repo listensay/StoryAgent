@@ -2,6 +2,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chapterWritingKinds, createJob, defaultAdvanced, emptyWorkspace, newChapter, newProject, type Workspace } from './domain';
+import { newCreationDraft } from './novelCreation';
 import { contentHash } from './jobWorkflow';
 import { generate } from './ai';
 import { loadWorkspace, saveWorkspace } from './platform';
@@ -258,5 +259,60 @@ describe('正文内润色', () => {
     store.stateRef.current.jobs.push(createJob(project, 'draft', null, chapter.id, ''));
     await expect(store.polishChapter(project.id, chapter.id, selection(chapter.content))).rejects.toThrow();
     expect(generate).not.toHaveBeenCalled();
+  });
+});
+
+describe('手动创建小说', () => {
+  it('无需 AI 配置即可创建项目，插入列表首位并保留已有 AI 创建草稿', () => {
+    const draft = newCreationDraft('科幻悬疑', '已有未完成的 AI 创作草稿');
+    harness.workspace!.providers = [];
+    harness.workspace!.aiSelection = { ...harness.workspace!.aiSelection, providerId: '', model: '' };
+    harness.workspace!.creationDraft = draft;
+    const existingId = harness.workspace!.projects[0].id;
+
+    mount();
+    const id = store.createManualNovel({
+      title: '手工新书',
+      genre: '悬疑, 奇幻',
+      form: 'short',
+      targetWords: 10000,
+      setting: '旧城地下藏着倒流时钟。',
+      characters: [{ name: '苏白', body: '钟表匠' }],
+    });
+
+    expect(id).toBeTruthy();
+    expect(store.stateRef.current.projects[0]).toMatchObject({
+      id,
+      title: '手工新书',
+      genre: '悬疑、奇幻',
+      form: 'short',
+      targetWords: 10000,
+    });
+    expect(store.stateRef.current.projects[1].id).toBe(existingId);
+    expect(store.stateRef.current.activeProjectId).toBe(id);
+    expect(store.stateRef.current.creationDraft).toEqual(draft);
+  });
+
+  it('校验失败时不新增项目也不改变当前激活项目', () => {
+    mount();
+    const previousCount = store.stateRef.current.projects.length;
+    const previousActive = store.stateRef.current.activeProjectId;
+
+    expect(() => store.createManualNovel({
+      title: '   ',
+      genre: '悬疑',
+      form: 'long',
+      targetWords: 300000,
+    })).toThrow('书名须为 1 至 200 字符');
+    expect(() => store.createManualNovel({
+      title: '测试书名',
+      genre: '悬疑',
+      form: 'long',
+      targetWords: 300000,
+      characters: [{ name: '', body: '无姓名人物' }],
+    })).toThrow('请填写人物姓名');
+
+    expect(store.stateRef.current.projects).toHaveLength(previousCount);
+    expect(store.stateRef.current.activeProjectId).toBe(previousActive);
   });
 });

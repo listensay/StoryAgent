@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { defaultAdvanced, emptyWorkspace, newAISelection, parseWorkspace, type Workspace } from './domain';
-import { createCreationRound, creationContextKey, creationGenre, creationPrompt, finishCreationRound, newCreationDraft, parseCreationOptions, projectFromCreation, selectCreationOption, selectedCreationOption, setCreationDirection } from './novelCreation';
+import { createCreationRound, creationContextKey, creationGenre, creationPrompt, defaultManualTargetWords, finishCreationRound, newCreationDraft, parseCreationOptions, projectFromCreation, projectFromManualCreation, selectCreationOption, selectedCreationOption, setCreationDirection, type ManualNovelInput } from './novelCreation';
 import { type CreationDraft, type CreationStage } from './novelCreationData';
 import { requirePreparation } from './jobWorkflow';
-import { formatCharacterProfile } from './characterProfile';
+import { characterSummary, formatCharacterProfile, parseCharacterProfile } from './characterProfile';
 import { buildCharacterGraph } from './characterRelations';
+import { missingWritingRequirements } from './writingRequirements';
 
 const genres = () => ({ options: Array.from({ length: 6 }, (_, index) => ({ title: `题材${index + 1}`, genre: `科幻悬疑${index + 1}`, premise: `修复记忆的主角卷入案件${index + 1}` })) });
 const cores = () => ({ options: Array.from({ length: 3 }, (_, index) => ({ title: `记忆修复师${index + 1}`, theme: '记忆与身份', audience: '悬疑读者', form: 'long', targetWords: 300000, synopsis: '修复师发现自己的记忆曾被删除。', setting: '每次修复会失去自己的一段记忆；主角必须追查幕后机构。' })) });
@@ -162,5 +163,152 @@ describe('guided novel creation', () => {
     expect(() => newCreationDraft('文'.repeat(201), '想法')).toThrow('题材');
     expect(() => newCreationDraft('科幻', ' ')).toThrow('小说想法');
     expect(() => newCreationDraft('科幻', '文'.repeat(8001))).toThrow('小说想法');
+  });
+});
+
+describe('manual novel creation', () => {
+  it('creates a minimal long or short project satisfying preparation requirements', () => {
+    expect(defaultManualTargetWords('long')).toBe(300000);
+    expect(defaultManualTargetWords('short')).toBe(10000);
+
+    const longProject = projectFromManualCreation({
+      title: '  深海回声  ',
+      genre: ' 科幻 , 悬疑；探索\n深海 ',
+      form: 'long',
+      targetWords: 300000,
+    });
+    expect(longProject).toMatchObject({
+      title: '深海回声',
+      genre: '科幻、悬疑、探索、深海',
+      form: 'long',
+      targetWords: 300000,
+      theme: '',
+      audience: '',
+      synopsis: '',
+      outline: '',
+      notes: [],
+    });
+    expect(longProject.chapters).toHaveLength(1);
+    expect(longProject.chapters[0].title).toBe('第一章');
+    expect(() => requirePreparation(longProject)).not.toThrow();
+    expect(missingWritingRequirements(longProject).map(item => item.section)).toEqual(['details', 'world', 'characters', 'outline']);
+
+    const shortProject = projectFromManualCreation({
+      title: '雨夜车站',
+      genre: '现实',
+      form: 'short',
+      targetWords: 10000,
+      setting: '   ',
+      characters: [{ name: '', body: '' }, { name: '  ', body: ' \n ' }],
+    });
+    expect(shortProject.form).toBe('short');
+    expect(shortProject.targetWords).toBe(10000);
+    expect(shortProject.chapters[0].title).toBe('正文');
+    expect(shortProject.notes).toEqual([]);
+    expect(() => requirePreparation(shortProject)).not.toThrow();
+  });
+
+  it('writes confirmed world setting and profile-compatible characters for a complete manual project', () => {
+    const structuredBody = formatCharacterProfile({ fields: { 身份: '旧城警探', 核心性格: '冷静克制', 人生目标: '查明旧案' }, extra: '习惯随身带怀表' }, '旧名');
+    const input: ManualNovelInput = {
+      title: '临江雨夜',
+      genre: '悬疑，推理; 都市',
+      form: 'long',
+      targetWords: 180000,
+      theme: '  记忆与代价  ',
+      audience: '  社会派悬疑读者  ',
+      synopsis: '  雨夜失踪案牵出十年前的旧事。  ',
+      setting: '  临江旧城常年阴雨，档案局封存着失落卷宗。  ',
+      outline: '  第一卷追查失踪者；第二卷揭开档案真相。  ',
+      characters: [
+        { name: '  ', body: '  ' },
+        { name: '  林舟  ', body: '  档案员，观察敏锐，执着寻找真相  ' },
+        { name: '许宁', body: structuredBody },
+        { name: '陈墨' },
+      ],
+    };
+    const snapshot = structuredClone(input);
+    const project = projectFromManualCreation(input);
+
+    expect(input).toEqual(snapshot);
+    expect(() => requirePreparation(project)).not.toThrow();
+    expect(missingWritingRequirements(project)).toEqual([]);
+    expect(project).toMatchObject({
+      title: '临江雨夜',
+      genre: '悬疑、推理、都市',
+      form: 'long',
+      targetWords: 180000,
+      theme: '记忆与代价',
+      audience: '社会派悬疑读者',
+      synopsis: '雨夜失踪案牵出十年前的旧事。',
+      outline: '第一卷追查失踪者；第二卷揭开档案真相。',
+    });
+
+    const worldNotes = project.notes.filter(note => note.kind === 'world');
+    expect(worldNotes).toHaveLength(1);
+    expect(worldNotes[0]).toMatchObject({
+      kind: 'world',
+      title: '核心设定',
+      body: '临江旧城常年阴雨，档案局封存着失落卷宗。',
+      chapterId: '',
+      status: 'confirmed',
+    });
+
+    const characters = project.notes.filter(note => note.kind === 'character');
+    expect(characters.map(note => ({ title: note.title, status: note.status, chapterId: note.chapterId }))).toEqual([
+      { title: '林舟', status: 'confirmed', chapterId: '' },
+      { title: '许宁', status: 'confirmed', chapterId: '' },
+      { title: '陈墨', status: 'confirmed', chapterId: '' },
+    ]);
+
+    const linProfile = parseCharacterProfile(characters[0].body);
+    expect(linProfile.fields['姓名']).toBe('林舟');
+    expect(linProfile.extra).toBe('档案员，观察敏锐，执着寻找真相');
+    expect(characterSummary(characters[0].body)).toBe('档案员，观察敏锐，执着寻找真相');
+
+    const xuProfile = parseCharacterProfile(characters[1].body);
+    expect(xuProfile.fields['姓名']).toBe('许宁');
+    expect(xuProfile.fields['身份']).toBe('旧城警探');
+    expect(xuProfile.extra).toBe('习惯随身带怀表');
+    expect(characterSummary(characters[1].body)).toBe('旧城警探 · 冷静克制 · 查明旧案');
+
+    const chenProfile = parseCharacterProfile(characters[2].body);
+    expect(chenProfile.fields['姓名']).toBe('陈墨');
+    expect(chenProfile.extra).toBe('');
+
+    const state = emptyWorkspace();
+    state.projects.unshift(project);
+    state.activeProjectId = project.id;
+    const restored = parseWorkspace(JSON.stringify(state));
+    expect(restored.projects[0]).toEqual(project);
+  });
+
+  it('validates title, genre, form, targetWords, and characters with clear messages', () => {
+    const valid: ManualNovelInput = { title: '测试小说', genre: '悬疑', form: 'long', targetWords: 100000 };
+
+    expect(() => projectFromManualCreation({ ...valid, title: '' })).toThrow('书名须为 1 至 200 字符');
+    expect(() => projectFromManualCreation({ ...valid, title: '   ' })).toThrow('书名须为 1 至 200 字符');
+    expect(() => projectFromManualCreation({ ...valid, title: '书'.repeat(200) })).not.toThrow();
+    expect(() => projectFromManualCreation({ ...valid, title: '书'.repeat(201) })).toThrow('书名须为 1 至 200 字符');
+
+    expect(() => projectFromManualCreation({ ...valid, genre: '' })).toThrow('题材须为 1 至 200 字符');
+    expect(() => projectFromManualCreation({ ...valid, genre: ' 、 ， , ; ； \n ' })).toThrow('题材须为 1 至 200 字符');
+    expect(() => projectFromManualCreation({ ...valid, genre: '题'.repeat(200) })).not.toThrow();
+    expect(() => projectFromManualCreation({ ...valid, genre: '题'.repeat(201) })).toThrow('题材须为 1 至 200 字符');
+    expect(() => projectFromManualCreation({ ...valid, genre: `${'题'.repeat(100)},${'材'.repeat(100)}` })).toThrow('题材须为 1 至 200 字符');
+
+    expect(() => projectFromManualCreation({ ...valid, form: 'novella' as ManualNovelInput['form'] })).toThrow('请选择长篇或短篇');
+
+    for (const targetWords of [0, -100, 12.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => projectFromManualCreation({ ...valid, targetWords })).toThrow('目标字数须为正整数');
+    }
+    expect(() => projectFromManualCreation({ ...valid, targetWords: 1 })).not.toThrow();
+
+    expect(() => projectFromManualCreation({ ...valid, characters: [{ name: '', body: '有设定但无姓名' }] })).toThrow('请填写人物姓名');
+    expect(() => projectFromManualCreation({ ...valid, characters: [{ name: '   ', body: '有设定但姓名空白' }] })).toThrow('请填写人物姓名');
+    expect(() => projectFromManualCreation({
+      ...valid,
+      characters: [{ name: '林舟', body: '主角' }, { name: ' 林舟 ', body: '重名人物' }],
+    })).toThrow('已有同名人物');
   });
 });

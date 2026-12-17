@@ -20,7 +20,7 @@ import { applyBestSkill, continueTraining as continueTrainingJob, discardTrainin
 import { isFinishedTask, runnableJobs } from './taskQueue';
 import { AIRequestQueue, runJobSteps } from './stepQueue';
 import { runArticleCollection, runCollection } from './collectionTask';
-import { createCreationRound, creationContextKey, finishCreationRound, newCreationDraft, parseCreationOptions, projectFromCreation, selectCreationOption, selectedCreationOption, setCreationDirection } from './novelCreation';
+import { createCreationRound, creationContextKey, finishCreationRound, newCreationDraft, parseCreationOptions, projectFromCreation, projectFromManualCreation, selectCreationOption, selectedCreationOption, setCreationDirection, type ManualNovelInput } from './novelCreation';
 import { type CreationStage } from './novelCreationData';
 import { acceptPlanning, hasPlanningChanges, parsePlanningResult, planningSnapshot } from './planning';
 import { acceptNovel, applyNovelResult, hasNovelChanges, novelBefore, novelSnapshot, parseNovelResult, recoverNovelJobs, undoNovel } from './novelAssistant';
@@ -485,6 +485,14 @@ export function useWorkspace() {
     });
     return project.id;
   }, [update]);
+  const createManualNovel = useCallback((input: ManualNovelInput) => {
+    const project = projectFromManualCreation(input);
+    update(s => {
+      s.projects.unshift(project);
+      s.activeProjectId = project.id;
+    });
+    return project.id;
+  }, [update]);
   useEffect(() => {
     if (!loaded || restarting.current) return;
     for (const id of runnableJobs(stateRef.current.jobs, stateRef.current.providers, new Set(controllers.current.keys()))) void runJob(id);
@@ -665,7 +673,7 @@ export function useWorkspace() {
     return true;
   }, [canUpdate]);
   const cancelUpdate = useCallback(() => { restarting.current = false; setQueueTick(tick => tick + 1); }, []);
-  return { state, stateRef, loaded, saveStatus, loadError, message, messageId, notify, update, rememberPosition, setAISelection, launch, suggestRevisionRules, recheckIssue, applyReviewIssue, polishChapter, cancelPolish, polishingChapters, saveChapter, reextractSkill, startNovelCreation, discardNovelCreation, generateNovelOptions, selectNovelOption, advanceNovelCreation, backNovelCreation, finishNovelCreation, collect, collectArticles, scoreTraining, generateTrainingFeedback, continueTraining, stop, resumeJob, accept, undoNovelAdjustment, replace, canUpdate, prepareUpdate, cancelUpdate };
+  return { state, stateRef, loaded, saveStatus, loadError, message, messageId, notify, update, rememberPosition, setAISelection, launch, suggestRevisionRules, recheckIssue, applyReviewIssue, polishChapter, cancelPolish, polishingChapters, saveChapter, reextractSkill, startNovelCreation, discardNovelCreation, generateNovelOptions, selectNovelOption, advanceNovelCreation, backNovelCreation, finishNovelCreation, createManualNovel, collect, collectArticles, scoreTraining, generateTrainingFeedback, continueTraining, stop, resumeJob, accept, undoNovelAdjustment, replace, canUpdate, prepareUpdate, cancelUpdate };
 }
 export type Store = ReturnType<typeof useWorkspace>;
 export type { Job };

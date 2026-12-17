@@ -1,8 +1,24 @@
 import { z } from 'zod';
-import { characterProfileRules } from './characterProfile';
-import { createJob, newProject, now, resolveAI, uid, type Job, type Workspace } from './domain';
+import { characterProfileRules, formatCharacterProfile, parseCharacterProfile } from './characterProfile';
+import { createJob, newProject, now, resolveAI, uid, type Job, type Note, type Project, type Workspace } from './domain';
 import { coreOptionSchema, creationStageNames, genreOptionSchema, outlineOptionSchema, type CreationDraft, type CreationOption, type CreationStage } from './novelCreationData';
 import { newCharacterRelation, relationByNames } from './characterRelations';
+import { genreTags } from './writingRequirements';
+
+export type ManualNovelCharacter = { name: string; body?: string };
+export type ManualNovelInput = {
+  title: string;
+  genre: string;
+  form: Project['form'];
+  targetWords: number;
+  theme?: string;
+  audience?: string;
+  synopsis?: string;
+  setting?: string;
+  outline?: string;
+  characters?: ManualNovelCharacter[];
+};
+export const defaultManualTargetWords = (form: Project['form']) => form === 'long' ? 300000 : 10000;
 
 export function selectedCreationOption<S extends CreationStage>(draft: CreationDraft, stage: S): Extract<CreationOption, { stage: S }> | undefined {
   return draft.rounds.filter(round => round.contextKey === creationContextKey(draft, stage)).flatMap(round => round.options).find(option => option.stage === stage && option.id === draft.selections[stage]) as Extract<CreationOption, { stage: S }> | undefined;
@@ -118,4 +134,46 @@ export function newCreationDraft(genre: string, idea: string): CreationDraft {
   const draft: CreationDraft = { id: uid(), idea: '', stage: 'core', selections: { genre: '', core: '', outline: '' }, rounds: [], createdAt: now() };
   setCreationDirection(draft, genre, idea);
   return draft;
+}
+
+export function projectFromManualCreation(input: ManualNovelInput): Project {
+  const title = (input.title ?? '').trim();
+  if (!title || title.length > 200) throw new Error('书名须为 1 至 200 字符');
+  const genre = genreTags(input.genre ?? '').join('、');
+  if (!genre || genre.length > 200) throw new Error('题材须为 1 至 200 字符');
+  if (input.form !== 'long' && input.form !== 'short') throw new Error('请选择长篇或短篇');
+  if (!Number.isInteger(input.targetWords) || input.targetWords < 1) throw new Error('目标字数须为正整数');
+
+  const characterNames = new Set<string>();
+  const characterNotes: Note[] = [];
+  for (const character of input.characters ?? []) {
+    const name = (character.name ?? '').trim();
+    const body = (character.body ?? '').trim();
+    if (!name && !body) continue;
+    if (!name) throw new Error('请填写人物姓名');
+    if (characterNames.has(name)) throw new Error('已有同名人物');
+    characterNames.add(name);
+    characterNotes.push({
+      id: uid(),
+      kind: 'character',
+      title: name,
+      body: formatCharacterProfile(parseCharacterProfile(body), name),
+      chapterId: '',
+      status: 'confirmed',
+    });
+  }
+
+  const project = newProject(title, input.form);
+  Object.assign(project, {
+    genre,
+    targetWords: input.targetWords,
+    theme: (input.theme ?? '').trim(),
+    audience: (input.audience ?? '').trim(),
+    synopsis: (input.synopsis ?? '').trim(),
+    outline: (input.outline ?? '').trim(),
+  });
+  const setting = (input.setting ?? '').trim();
+  const worldNotes: Note[] = setting ? [{ id: uid(), kind: 'world', title: '核心设定', body: setting, chapterId: '', status: 'confirmed' }] : [];
+  project.notes = [...worldNotes, ...characterNotes];
+  return project;
 }
