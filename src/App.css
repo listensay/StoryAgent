@@ -40,7 +40,8 @@ small { font-size: 12px; line-height: 1.67; }
 .book-mark.tone-2 { background: #efeaf2; color: #6c537b; }
 .book-mark span { font-size: 12px; }
 .book-mark.has-cover { height: 220px; padding: 0; background: var(--mantine-color-gray-1); }
-.novel-information { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 28px; align-items: start; }
+.novel-information { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 32px; align-items: start; }
+.novel-meta-row { display: grid; grid-template-columns: minmax(0, 1fr) 140px 180px; gap: 16px; align-items: start; }
 .cover-studio { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 28px; }
 .content-card { min-width: 0; overflow: hidden; transition: box-shadow 180ms ease; }
 .content-card:hover { box-shadow: var(--mantine-shadow-sm); }
@@ -148,7 +149,7 @@ small { font-size: 12px; line-height: 1.67; }
   .diff { grid-template-rows: repeat(2, minmax(0, 1fr)); }
   .check-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .note-grid, .skill-grid, .project-grid { grid-template-columns: 1fr; }
-  .novel-information, .cover-studio { grid-template-columns: 1fr; }
+  .novel-information, .cover-studio, .novel-meta-row { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
   .content-card { transition: none; }

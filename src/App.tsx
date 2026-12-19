@@ -26,8 +26,8 @@ const Skills = lazy(() => import('./pages/Skills').then(m => ({ default: m.Skill
 const Training = lazy(() => import('./pages/Training').then(m => ({ default: m.Training })));
 const NovelCreation = lazy(() => import('./pages/NovelCreation').then(m => ({ default: m.NovelCreation })));
 
-type Route = 'projects' | 'create' | 'write' | 'details' | 'characters' | 'world' | 'outline' | 'memory' | 'research' | 'skills' | 'training' | 'settings';
-const names: Record<Route, string> = { projects: '我的小说', create: '新建小说', write: '写作', ...writingSectionNames, memory: '小说记忆', research: '资料研究', skills: '技能管理', training: 'Skill 训练营', settings: 'AI 与设置' };
+type Route = 'projects' | 'create' | 'write' | 'details' | 'characters' | 'world' | 'masterOutline' | 'outline' | 'memory' | 'research' | 'skills' | 'training' | 'settings';
+const names: Record<Route, string> = { projects: '我的小说', create: '新建小说', write: '写作', ...writingSectionNames, masterOutline: '故事总纲', memory: '小说记忆', research: '资料研究', skills: '技能管理', training: 'Skill 训练营', settings: 'AI 与设置' };
 function App() {
   const store = useWorkspace();
   const [backupHistory, setBackupHistory] = useState(false);
@@ -44,7 +44,7 @@ function App() {
   const [immersive, setImmersive] = useState(false);
   const [exporting, setExporting] = useState(false), [format, setFormat] = useState<'txt' | 'md'>('txt');
   const project = store.state.projects.find(p => p.id === store.state.activeProjectId);
-  const projectRoute = ['write', 'details', 'characters', 'world', 'outline', 'memory'].includes(route);
+  const projectRoute = ['write', 'details', 'characters', 'world', 'masterOutline', 'outline', 'memory'].includes(route);
   const missing = route === 'write' && project ? missingWritingRequirements(project) : [];
   const isImmersive = immersive && route === 'write' && !!project && !missing.length;
   const navigate = (next: Route, projectId = store.stateRef.current.activeProjectId) => {
@@ -81,7 +81,7 @@ function App() {
       <AppShell.Section grow component={ScrollArea}>
         <Stack gap={4}>
           {nav('projects', Library)}
-          {project && <><Divider my="sm" /><Text size="xs" c="dimmed" px="sm" truncate title={project.title}>{project.title}</Text>{nav('write', NotebookPen)}{nav('details', FileText)}{nav('world', Globe)}{nav('characters', Network)}{nav('outline', FileText)}{nav('memory', BookOpen)}</>}
+          {project && <><Divider my="sm" /><Text size="xs" c="dimmed" px="sm" truncate title={project.title}>{project.title}</Text>{nav('write', NotebookPen)}{nav('details', FileText)}{nav('world', Globe)}{nav('characters', Network)}{nav('masterOutline', BookOpen)}{nav('outline', FileText)}{nav('memory', BookOpen)}</>}
           <Divider my="sm" />
           <NavLink component="button" label="资源库" leftSection={<FolderOpen size={21} />} rightSection={<ChevronRight size={18} />} defaultOpened={false} active={route === 'skills' || route === 'research'} childrenOffset={28}>
             <Stack gap={4}>{nav('skills', Puzzle)}{nav('research', TrendingUp)}</Stack>
@@ -113,7 +113,7 @@ function App() {
             </Paper>
           </Center>
         ) : <Writing key={project.id + focusRequest} focusJobId={focusJob?.id} project={project} store={store} focusRange={jump?.range} focusChapterId={jump?.id ?? focusJob?.steps.find(s => s.chapterId)?.chapterId} immersive={isImmersive} onImmersiveChange={setImmersive} onSettings={() => navigate('settings')} />)}
-        {['details', 'world', 'outline', 'memory'].includes(route) && project && <Knowledge onOpenChapter={openChapter} key={project.id + route + focusRequest} focusJobId={focusJob?.id} project={project} store={store} mode={route as 'details' | 'world' | 'outline' | 'memory'} onSettings={() => navigate('settings')} />}
+        {['details', 'world', 'masterOutline', 'outline', 'memory'].includes(route) && project && <Knowledge onOpenChapter={openChapter} key={project.id + route + focusRequest} focusJobId={focusJob?.id} project={project} store={store} mode={route as 'details' | 'world' | 'masterOutline' | 'outline' | 'memory'} onSettings={() => navigate('settings')} />}
         {route === 'characters' && project && <Characters key={project.id} project={project} store={store} />}
         {route === 'research' && <Research key={focusRequest} store={store} onSettings={() => navigate('settings')} focusJobId={focusJob?.id} />}
         {route === 'skills' && <Skills store={store} />}

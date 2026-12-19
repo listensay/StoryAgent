@@ -1,7 +1,7 @@
 import type { NoteKind, Project } from './domain';
 
-export const writingSectionNames = { details: '创作准备', world: '世界设定', characters: '人物档案', outline: '故事规划' } as const;
-export const preparationFields = { title: '书名', genre: '题材', form: '形式', targetWords: '目标字数', theme: '主题', audience: '读者定位', synopsis: '简介' } as const;
+export const writingSectionNames = { details: '创作准备', world: '世界观设定', characters: '人物档案', outline: '故事规划' } as const;
+export const preparationFields = { title: '书名', genre: '题材', form: '形式', targetWords: '目标字数', theme: '主题', synopsis: '简介' } as const;
 const fieldKeys = Object.keys(preparationFields) as (keyof typeof preparationFields)[];
 type MissingRequirement = { section: keyof typeof writingSectionNames; action: string };
 
@@ -18,7 +18,7 @@ export function missingWritingRequirements(project: Project): MissingRequirement
   if (fields.length) missing.push({ section: 'details', action: `填写${fields.map(key => preparationFields[key]).join('、')}` });
 
   const hasNote = (...kinds: NoteKind[]) => project.notes.some(note => kinds.includes(note.kind) && note.title.trim());
-  if (!hasNote('world')) missing.push({ section: 'world', action: '添加一条世界设定' });
+  if (!hasNote('world')) missing.push({ section: 'world', action: '添加一条世界观设定' });
   if (!hasNote('character')) missing.push({ section: 'characters', action: '添加一名人物' });
   if (!project.outline.trim() && !project.chapters.some(chapter => chapter.plan.trim()) && !hasNote('volume', 'scene', 'branch')) {
     missing.push({ section: 'outline', action: '填写故事总纲、章节计划或添加一条计划记录' });

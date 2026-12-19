@@ -15,7 +15,7 @@ function setup(sourceText: string) {
   state.jobs.push(job);
   return { state, project, job };
 }
-const result = JSON.stringify({ theme: '参考主题', audience: '悬疑读者', synopsis: '独立故事简介', outline: '原创总纲', notes: [{ kind: 'world', title: '世界设定', body: '新设定' }] });
+const result = JSON.stringify({ theme: '参考主题', synopsis: '独立故事简介', outline: '原创总纲', notes: [{ kind: 'world', title: '世界设定', body: '新设定' }] });
 
 describe('创作准备的长参考资料', () => {
   it('完整处理约两百万字符的参考资料，逐层提炼后仅补全缺失设定', async () => {

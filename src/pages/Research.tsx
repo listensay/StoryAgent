@@ -54,7 +54,7 @@ export function Research({ store, onSettings, initialTask = 'scan', focusJobId }
     </Stack></div>;
   }
   return <div className="page research-page"><Stack gap="lg">
-    <Group justify="space-between"><Title order={2}>资料研究</Title><OptionTabs label="研究资料" value={kind} onChange={v => { setKind(v as typeof kind); setSelected(''); setTask(v === 'ranking' ? 'scan' : 'analyze'); setChapterIndex('0'); }} options={[{ value: 'ranking', label: '榜单作品' }, { value: 'search', label: '搜索书籍' }, { value: 'text', label: '参考文本' }]} /></Group>
+    <OptionTabs label="研究资料" value={kind} onChange={v => { setKind(v as typeof kind); setSelected(''); setTask(v === 'ranking' ? 'scan' : 'analyze'); setChapterIndex('0'); }} options={[{ value: 'ranking', label: '榜单作品' }, { value: 'search', label: '搜索书籍' }, { value: 'text', label: '参考文本' }]} />
     {kind === 'ranking' && <RankingScan store={store} onCollected={id => { setSelected(id); setBookId(''); }} />}
     {kind === 'search' ? <BookSearch store={store} onSettings={onSettings} /> : !refs.length ? kind === 'ranking' ? <NoRankings /> : <EmptyState>暂无参考文本</EmptyState> : <>
       <Paper className="surface"><Stack gap="lg">

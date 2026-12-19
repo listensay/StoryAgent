@@ -19,7 +19,6 @@ type ManualForm = {
   form: Project['form'];
   targetWords: number | string;
   theme: string;
-  audience: string;
   synopsis: string;
   setting: string;
   outline: string;
@@ -31,7 +30,6 @@ const emptyManualForm = (): ManualForm => ({
   form: 'long',
   targetWords: defaultManualTargetWords('long'),
   theme: '',
-  audience: '',
   synopsis: '',
   setting: '',
   outline: '',
@@ -114,7 +112,6 @@ export function NovelCreation({ store, genre, onGenreChange, idea, onIdeaChange,
         form: manual.form,
         targetWords,
         theme: manual.theme,
-        audience: manual.audience,
         synopsis: manual.synopsis,
         setting: manual.setting,
         outline: manual.outline,
@@ -150,10 +147,7 @@ export function NovelCreation({ store, genre, onGenreChange, idea, onIdeaChange,
           </Stack>
           <NumberInput label={preparationFields.targetWords} required min={1} allowNegative={false} allowDecimal={false} thousandSeparator w={200} maw="100%" value={manual.targetWords} onChange={value => updateManual({ targetWords: value })} />
         </Group>
-        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
-          <Textarea label={preparationFields.theme} placeholder="故事核心表达" autosize minRows={2} maxRows={5} value={manual.theme} onChange={event => updateManual({ theme: event.currentTarget.value })} />
-          <Textarea label={preparationFields.audience} placeholder="目标读者群体" autosize minRows={2} maxRows={5} value={manual.audience} onChange={event => updateManual({ audience: event.currentTarget.value })} />
-        </SimpleGrid>
+        <Textarea label={preparationFields.theme} placeholder="故事核心表达" autosize minRows={2} maxRows={5} value={manual.theme} onChange={event => updateManual({ theme: event.currentTarget.value })} />
         <Textarea label={preparationFields.synopsis} placeholder="故事梗概与主要看点" autosize minRows={3} maxRows={8} value={manual.synopsis} onChange={event => updateManual({ synopsis: event.currentTarget.value })} />
         <Textarea label="核心设定" placeholder="世界背景、核心规则与主要冲突" autosize minRows={3} maxRows={8} value={manual.setting} onChange={event => updateManual({ setting: event.currentTarget.value })} />
         <Textarea label="故事总纲" placeholder="主线发展、关键转折与结局" autosize minRows={4} maxRows={10} value={manual.outline} onChange={event => updateManual({ outline: event.currentTarget.value })} />
@@ -219,7 +213,7 @@ export function NovelCreation({ store, genre, onGenreChange, idea, onIdeaChange,
 function OptionDetails({ option, onError }: { option: CreationOption; onError: (message: string) => void }) {
   return <Stack gap="lg">
     {option.stage === 'genre' && <><Badge color="story">{option.genre}</Badge><Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{option.premise}</Text></>}
-    {option.stage === 'core' && <><Group><Badge>{option.form === 'long' ? '长篇' : '短篇'} · {option.targetWords.toLocaleString()} 字</Badge><Text size="sm">{option.audience}</Text></Group><Text size="sm">{option.theme}</Text><Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{option.synopsis}</Text><Title order={3}>核心设定</Title><Markdown onError={onError}>{option.setting}</Markdown></>}
+    {option.stage === 'core' && <><Group><Badge>{option.form === 'long' ? '长篇' : '短篇'} · {option.targetWords.toLocaleString()} 字</Badge></Group><Text size="sm">{option.theme}</Text><Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{option.synopsis}</Text><Title order={3}>核心设定</Title><Markdown onError={onError}>{option.setting}</Markdown></>}
     {option.stage === 'outline' && <><Text size="sm">{option.summary}</Text><Markdown onError={onError}>{option.outline}</Markdown><Title order={3}>人物</Title>{option.characters.map((character, index) => <Paper key={index} p="md" shadow="none"><Stack gap="sm"><Title order={4}>{character.name}</Title>{character.body ? <Markdown onError={onError}>{character.body}</Markdown> : <><Text size="sm">{character.role}</Text><Text size="sm">目标与动机：{character.motivation}</Text><Text size="sm">人物弧线：{character.arc}</Text><Text size="sm">人物关系：{character.relations}</Text></>}</Stack></Paper>)}<Title order={3}>分卷</Title>{option.volumes.map((volume, index) => <Paper key={index} p="md" shadow="none"><Stack gap="sm"><Title order={4}>第{index + 1}卷 {volume.title}</Title><Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{volume.summary}</Text><Text size="sm">关键转折：{volume.turningPoints}</Text><Text size="sm">卷末结果：{volume.ending}</Text></Stack></Paper>)}</>}
     {option.stage === 'outline' && !!option.relationships?.length && <><Title order={3}>人物关系</Title>{option.relationships.map((relation, index) => <Stack key={index} gap="sm"><Group gap="sm"><Text fw={500}>{relation.title}</Text><Text size="sm" c="dimmed">{relation.source} · {relation.target}</Text></Group><Markdown onError={onError}>{relation.body}</Markdown></Stack>)}</>}
   </Stack>;

@@ -1,7 +1,5 @@
-import dagre from '@dagrejs/dagre';
 import { uid, type Note } from './domain';
 
-export const characterNodeSize = { width: 160, height: 80 };
 export type CharacterRelation = {
   id: string; sourceId: string; targetId: string; title: string; body: string; noteId?: string;
 };
@@ -64,57 +62,6 @@ export function buildCharacterGraph(notes: Note[]) {
     }
   }
   return { characters, relations, unlinked };
-}
-
-export function layoutCharacters(characters: Note[], relations: CharacterRelation[]) {
-  if (!characters.length) return {};
-  const graph = new dagre.graphlib.Graph({ multigraph: true });
-  graph.setGraph({ rankdir: 'LR', nodesep: 96, ranksep: 200, marginx: 32, marginy: 32 });
-  graph.setDefaultEdgeLabel(() => ({}));
-  characters.forEach(character => graph.setNode(character.id, { ...characterNodeSize }));
-  relations.forEach(relation => graph.setEdge(relation.sourceId, relation.targetId, {}, relation.id));
-  dagre.layout(graph);
-  // Relationships are not a sequence. Compact Dagre's ordering into a grid so
-  // cycles cannot turn a small cast into a very long chain of ranks.
-  const ordered = [...characters].sort((a, b) => graph.node(a.id).y - graph.node(b.id).y || graph.node(a.id).x - graph.node(b.id).x);
-  const columns = Math.ceil(Math.sqrt(characters.length));
-  const positions = Object.fromEntries(ordered.map((character, index) => [character.id, { x: 32 + index % columns * 296, y: 32 + Math.floor(index / columns) * 192 }]));
-  const pairs = [...new Map(relations.map(relation => [JSON.stringify([relation.sourceId, relation.targetId].sort()), [relation.sourceId, relation.targetId]])).values()];
-  const score = () => {
-    let total = 0;
-    for (const [a, b] of pairs) total += Math.abs(positions[a].x - positions[b].x) + Math.abs(positions[a].y - positions[b].y);
-    const cross = (a: { x: number; y: number }, b: { x: number; y: number }, c: { x: number; y: number }) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-    for (let i = 0; i < pairs.length; i++) for (let j = i + 1; j < pairs.length; j++) {
-      const [a, b] = pairs[i], [c, d] = pairs[j];
-      if (new Set([a, b, c, d]).size < 4) continue;
-      if (cross(positions[a], positions[b], positions[c]) * cross(positions[a], positions[b], positions[d]) < 0 && cross(positions[c], positions[d], positions[a]) * cross(positions[c], positions[d], positions[b]) < 0) total += 600;
-    }
-    return total;
-  };
-  let best = score();
-  for (let pass = 0; pass < 4; pass++) {
-    let improved = false;
-    for (let i = 0; i < ordered.length; i++) for (let j = i + 1; j < ordered.length; j++) {
-      const a = ordered[i].id, b = ordered[j].id;
-      [positions[a], positions[b]] = [positions[b], positions[a]];
-      const candidate = score();
-      if (candidate < best) { best = candidate; improved = true; }
-      else [positions[a], positions[b]] = [positions[b], positions[a]];
-    }
-    if (!improved) break;
-  }
-  return positions;
-}
-
-export function characterPositions(characters: Note[], layout: Record<string, { x: number; y: number }>) {
-  const positions: Record<string, { x: number; y: number }> = {};
-  characters.forEach(character => { if (character.graphPosition) positions[character.id] = character.graphPosition; });
-  for (const character of characters.filter(value => !value.graphPosition)) {
-    const position = { ...layout[character.id] };
-    while (Object.values(positions).some(other => Math.abs(other.x - position.x) < characterNodeSize.width + 24 && Math.abs(other.y - position.y) < characterNodeSize.height + 24)) position.y += characterNodeSize.height + 64;
-    positions[character.id] = position;
-  }
-  return positions;
 }
 
 export function newCharacterRelation(sourceId = '', targetId = '', title = '', body = ''): Note {

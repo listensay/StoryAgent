@@ -2,7 +2,7 @@ import { characterSections } from './characterProfile';
 import { buildCharacterGraph, newCharacterRelation } from './characterRelations';
 import { noteNames, now, snapshot, type NoteKind, type Project, type Workspace } from './domain';
 
-export const searchScopes = { all: '全部内容', manuscript: '正文', people: '人物', world: '世界设定', outline: '总纲', plan: '细纲', planning: '规划' } as const;
+export const searchScopes = { all: '全部内容', manuscript: '正文', people: '人物', world: '世界观设定', outline: '总纲', plan: '细纲', planning: '规划' } as const;
 export type SearchScope = keyof typeof searchScopes;
 type Category = Exclude<SearchScope, 'all'>;
 type Target = { owner: 'project'; slot: 'outline' } | { owner: 'chapter'; slot: 'title' | 'content' | 'plan' } | { owner: 'note'; slot: 'title' | 'body' };

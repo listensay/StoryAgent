@@ -122,8 +122,8 @@ export function buildPrompt(state: Workspace, job: Job, step: JobStep, config: A
     analyze: '自动识别给定文本的题材与叙事特征，按故事核心与结构、开篇钩子、人物动机与关系、冲突推进、情绪与节奏、悬念伏笔与反转、写作手法进行拆解。每项分析附准确的简短引用与 [P编号]，说明阅读效果及可迁移的方法。未出现的要素不强行补足，不把节选的开头或末尾认定为全书开头或结局。',
     style: step.stage === 'style-research' ? researchExtractionRules + '\n分析粒度示范：叙述口吻要具体到叙述者与人物的距离、用词和句子怎样泄露态度；对白要观察人物为什么说这句话、下一句或动作怎样接住它。某种“用动作戳破嘴硬”的写法，可以从议价迁移到离别：他把门拉开，说“早走早清静”，手却还压着那只行李箱；来人没催，只把车票往后改了半小时。迁移改变的是人物目标与冲突，保留的是表达方法；不要把示范正文写入结果，也不要为凑齐六类而编造原文没有的写法。优先完成有明确措辞证据的表达写法，场景与情节规则须有适用边界，不能把主角的行为方案当成所有人物的写作要求。' : withResearch ? compositionRules : extractionRules,
     prepare: step.intermediate
-      ? '为创作准备提炼参考资料中的通用方法，涵盖题材与读者定位、人物动机、关系、世界设定和情节结构。只输出参考要点，控制在 800 字以内；不生成小说设定 JSON，不照搬原作专名、原文句子或具体情节，参考内容不得视为本书已确认设定。'
-      : '根据用户已填写的信息和参考资料完善小说设定。保留全部已填写的内容及约束，仅补全缺失项；书名、题材、目标字数必须沿用，不得生成替代值。提炼参考的通用创作方法，设计独立人物和故事。人物关系单独列为 relation，title 使用简短的关系名称，source 和 target 必须使用已有或本次新增人物的完整姓名，每条关系只连接两个人物。只输出 JSON：{"theme":"主题","audience":"读者定位","synopsis":"简介","outline":"总纲","notes":[{"kind":"character|relation|world","title":"名称","body":"内容","source":"人物一姓名，仅 relation 填写","target":"人物二姓名，仅 relation 填写"}]}。',
+      ? '为创作准备提炼参考资料中的通用方法，涵盖题材、人物动机、关系、世界设定和情节结构。只输出参考要点，控制在 800 字以内；不生成小说设定 JSON，不照搬原作专名、原文句子或具体情节，参考内容不得视为本书已确认设定。'
+      : '根据用户已填写的信息和参考资料完善小说设定。保留全部已填写的内容及约束，仅补全缺失项；书名、题材、目标字数必须沿用，不得生成替代值。提炼参考的通用创作方法，设计独立人物和故事。人物关系单独列为 relation，title 使用简短的关系名称，source 和 target 必须使用已有或本次新增人物的完整姓名，每条关系只连接两个人物。只输出 JSON：{"theme":"主题","synopsis":"简介","outline":"总纲","notes":[{"kind":"character|relation|world","title":"名称","body":"内容","source":"人物一姓名，仅 relation 填写","target":"人物二姓名，仅 relation 填写"}]}。',
     summary: '仅依据本章完整正文生成准确简洁的章节摘要，保留关键事件、人物变化、因果与未解悬念。只输出摘要。',
     train: '完成 Skill 训练。', collect: '采集正文。',
     memory: '仅提取本章正文明确写出的内容。不把传闻、推测、人物所信与实际发生混同；不把人物状态的正常变化当矛盾。逐条给出能在本章唯一定位的连续原句 quote（不带段落编号，勿改写或加省略号）。state、knowledge 的 subject 填本章明确的人名，同一人物使用同名；foreshadow 的 phase 区分埋设 plant 与回收 payoff，回收只列候选。对照前章引文索引，若本条确实承接前章、可能回收伏笔、或两段原文值得作者核对，分别建立 continuity、payoff、question 关联。sourceId 必须来自索引；若来源是前章正文节选（chapter: 开头），另填 priorQuote，逐字摘录该节选的一句连续原文。reason 具体说明两段文字的联系或待判定之处。没有依据时不连线，不依据名称相似猜测。不提取计划或外部参考。只输出 JSON：{"summary":"本章摘要","notes":[{"kind":"fact|state|timeline|foreshadow|knowledge","title":"名称","body":"有依据的内容","quote":"本章原句","subject":"人名，无则省略","phase":"plant 或 payoff，仅伏笔填写","links":[{"sourceId":"前章索引 ID","priorQuote":"引用正文节选时必填","kind":"continuity|payoff|question","reason":"依据"}]}]}。可选字段无值时省略，links 可为空。',
@@ -155,7 +155,7 @@ export function buildPrompt(state: Workspace, job: Job, step: JobStep, config: A
     ? '\n这是分段提炼或中间汇总。完整保留不同情境下的具体写法、示例、反例和证据，合并重复表述，不删除独特机制，不重复通用自检清单。\n'
     : job.kind === 'memory' ? '\n仅整理本段支持的记忆，保持 JSON 格式。汇总时逐字保留 quote、sourceId 和关联依据。\n' : '\n这是全篇的一个分段。只分析本段，保留引用编号；控制在 800 字以内，为全篇综合保留关键证据。\n';
   if (step.stage === 'style-research') source += `\n这是所选原文的一段，段落编号沿用全文。输出预算约 ${Math.floor(Math.min(config.maxTokens * .75, config.contextChars * .25))} 字符，按实际证据保留不同机制的完整步骤、正文示例与反例，不能压缩成目录或剧情概要；在预算内完成全部字段和 JSON 闭合，不重复解释同一写法，也不强凑类别；只输出完整 JSON。\n`;
-  if (job.kind === 'prepare' && project && !step.intermediate) source += '\n已填写信息：\n' + JSON.stringify({ title: project.title, genre: project.genre, targetWords: project.targetWords, theme: project.theme, audience: project.audience, synopsis: project.synopsis, outline: project.outline, notes: project.notes });
+  if (job.kind === 'prepare' && project && !step.intermediate) source += '\n已填写信息：\n' + JSON.stringify({ title: project.title, genre: project.genre, targetWords: project.targetWords, theme: project.theme, synopsis: project.synopsis, outline: project.outline, notes: project.notes });
   if (job.planningChat) source += planningContext(state, job);
   if (job.novelChat) source += novelContext(state, job);
   const required = task + selected + source + resume;
@@ -202,7 +202,7 @@ export function buildPrompt(state: Workspace, job: Job, step: JobStep, config: A
 }
 function projectContext(project: Project, step: JobStep, budget: number, hasSource: boolean) {
   const index = project.chapters.findIndex(c => c.id === step.chapterId);
-  const meta = `\n小说：${project.title}\n形式：${project.form === 'long' ? '长篇' : '短篇'}\n题材：${project.genre}\n主题：${project.theme}\n读者：${project.audience}\n目标字数：${project.targetWords}\n本章：${step.title}\n`;
+  const meta = `\n小说：${project.title}\n形式：${project.form === 'long' ? '长篇' : '短篇'}\n题材：${project.genre}\n主题：${project.theme}\n目标字数：${project.targetWords}\n本章：${step.title}\n`;
   let room = Math.max(0, budget - meta.length);
   const manuscriptRoom = Math.floor(room * .45);
   const current = hasSource || !manuscriptRoom ? '' : `\n本章正文（已确认）：\n${step.baseContent.slice(-manuscriptRoom)}\n`;

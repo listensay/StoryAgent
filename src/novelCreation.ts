@@ -12,7 +12,6 @@ export type ManualNovelInput = {
   form: Project['form'];
   targetWords: number;
   theme?: string;
-  audience?: string;
   synopsis?: string;
   setting?: string;
   outline?: string;
@@ -32,7 +31,7 @@ export function creationContextKey(draft: CreationDraft, stage: CreationStage): 
 export const creationGenre = (draft: CreationDraft) => draft.genre ?? selectedCreationOption(draft, 'genre')?.genre ?? '';
 
 const outputShapes = {
-  core: '{"options":[{"title":"暂定书名","theme":"主题","audience":"读者定位","form":"long 或 short","targetWords":300000,"synopsis":"小说简介","setting":"世界背景、核心规则、主角身份与目标、主要阻力、代价和全书持续发展的空间"}]}',
+  core: '{"options":[{"title":"暂定书名","theme":"主题","form":"long 或 short","targetWords":300000,"synopsis":"小说简介","setting":"世界背景、核心规则、主角身份与目标、主要阻力、代价和全书持续发展的空间"}]}',
   outline: '{"options":[{"title":"总纲方案名称","summary":"方案概述","outline":"完整总纲，包含主线、因果推进、关键转折、高潮、结局、伏笔与回收","characters":[{"name":"人物姓名","role":"身份与作用","motivation":"目标与动机","arc":"人物弧线","relations":"人物关系","body":"按人物档案模板编写的完整 Markdown 档案"}],"relationships":[{"source":"人物一完整姓名，与 characters 中姓名一致","target":"人物二完整姓名，与 characters 中姓名一致","title":"简短关系名称","body":"关系描述"}],"volumes":[{"title":"卷名","summary":"本卷事件与冲突","turningPoints":"关键转折","ending":"卷末结果与下一卷衔接"}]}]}',
 };
 export function creationPrompt(draft: CreationDraft, stage: CreationStage, instruction: string) {
@@ -105,7 +104,7 @@ export function projectFromCreation(draft: CreationDraft) {
   const genre = creationGenre(draft), core = selectedCreationOption(draft, 'core'), outline = selectedCreationOption(draft, 'outline');
   if (!genre || !core || !outline) throw new Error('请填写题材并选择核心设定和总纲');
   const project = newProject(core.title, core.form);
-  Object.assign(project, { genre, theme: core.theme, audience: core.audience, targetWords: core.targetWords, synopsis: core.synopsis });
+  Object.assign(project, { genre, theme: core.theme, targetWords: core.targetWords, synopsis: core.synopsis });
   const characterBody = (character: typeof outline.characters[number]) => character.body || `身份与作用：${character.role}\n\n目标与动机：${character.motivation}\n\n人物弧线：${character.arc}\n\n人物关系：${character.relations}`;
   const volumeBody = (volume: typeof outline.volumes[number]) => `${volume.summary}\n\n关键转折：${volume.turningPoints}\n\n卷末结果：${volume.ending}`;
   project.outline = [outline.outline, '## 人物', ...outline.characters.map(character => `### ${character.name}\n\n${characterBody(character)}`), '## 分卷', ...outline.volumes.map((volume, index) => `### 第${index + 1}卷 ${volume.title}\n\n${volumeBody(volume)}`)].join('\n\n');
@@ -168,7 +167,6 @@ export function projectFromManualCreation(input: ManualNovelInput): Project {
     genre,
     targetWords: input.targetWords,
     theme: (input.theme ?? '').trim(),
-    audience: (input.audience ?? '').trim(),
     synopsis: (input.synopsis ?? '').trim(),
     outline: (input.outline ?? '').trim(),
   });

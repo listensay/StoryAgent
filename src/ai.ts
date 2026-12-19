@@ -1,5 +1,6 @@
 import { type AIConfig, type Provider, validateAI } from './domain';
-import { http } from './platform';
+import { http, runCli } from './platform';
+import { buildCliInvocation, isPermanentCliFailure } from './cliProvider';
 import { PermanentAIError, withAIIdleTimeout, withAIRetry } from './aiRetry';
 import { READY_TO_WRITE, ToolConversation, readToolTurn, type ModelRequest, type ToolTurn, type WritingTools } from './toolGeneration';
 
@@ -182,7 +183,7 @@ class DecisionStreamParser {
   private geminiParts: Json[] = [];
   private geminiFinishReason: string | undefined;
 
-  constructor(private protocol: Provider['protocol'], private onProgress?: () => void) {
+  constructor(private protocol: Exclude<Provider['protocol'], 'cli'>, private onProgress?: () => void) {
     this.sse = new SseReader(parsed => this.handle(parsed));
   }
   private handle(parsed: Json) {
@@ -397,6 +398,42 @@ export class StreamParser {
   }
 }
 export async function generate(provider: Provider, config: AIConfig, system: string, user: string, signal: AbortSignal, onText: (text: string) => void, onReasoning?: (text: string) => void, idleTimeoutMs?: number, tools?: WritingTools): Promise<string> {
+  if (provider.protocol === 'cli') {
+    validateAI(config, provider);
+    const run = async (activeSignal: AbortSignal, progress?: () => void) => withAIRetry(provider, activeSignal, async () => {
+      const invocation = buildCliInvocation(provider, config, system, user);
+      let streamed = '';
+      let active = true;
+      try {
+        const result = await runCli({
+          ...invocation,
+          signal: activeSignal,
+          onChunk: chunk => {
+            if (!active || activeSignal.aborted || !chunk) return;
+            progress?.();
+            streamed += chunk;
+            onText(streamed);
+          },
+        });
+        activeSignal.throwIfAborted();
+        if (result.status !== 0) {
+          const detail = result.stderr.trim().replace(/\s+/g, ' ').slice(0, 300);
+          const message = `CLI 执行失败（退出码 ${result.status}）${detail ? `：${detail}` : ''}`;
+          throw isPermanentCliFailure(message) ? new PermanentAIError(message) : new Error(message);
+        }
+        const text = result.stdout;
+        if (!text.trim()) {
+          const detail = result.stderr.trim().replace(/\s+/g, ' ').slice(0, 300);
+          const message = detail ? `CLI 未返回正文：${detail}` : 'CLI 未返回正文';
+          throw isPermanentCliFailure(message) ? new PermanentAIError(message) : new Error(message);
+        }
+        if (text !== streamed) onText(text);
+        return text;
+      } finally { active = false; }
+    });
+    return idleTimeoutMs === undefined ? run(signal) : withAIIdleTimeout(signal, idleTimeoutMs, run);
+  }
+  const apiProtocol = provider.protocol;
   const base = requestBody(provider, config, system, user, !!onReasoning);
   const run = async (signal: AbortSignal, progress?: () => void) => {
     const send = (request: ModelRequest, onChunk?: (chunk: string) => void) => http({ url: request.url, method: 'POST', headers: request.headers, body: JSON.stringify(request.body), providerId: provider.id, ...auth(provider), signal, onChunk });
@@ -417,7 +454,7 @@ export async function generate(provider: Provider, config: AIConfig, system: str
     let finalRequest = base;
     if (tools) {
       if (system.length + user.length > config.contextChars) throw new PermanentAIError('任务材料超过上下文上限，请调整 AI 上下文或缩小范围');
-      const conversation = new ToolConversation(provider.protocol, base, config.contextChars);
+      const conversation = new ToolConversation(apiProtocol, base, config.contextChars);
       const pending = () => tools.pendingRequired?.() ?? [];
       const requireActivation = (message: string) => {
         const names = pending();
@@ -427,7 +464,7 @@ export async function generate(provider: Provider, config: AIConfig, system: str
         const decision = conversation.decisionRequest(pending().length > 0);
         if (!decision) break;
         const reply = await withAIRetry<{ text: string } | { turn?: ToolTurn }>(provider, signal, async () => {
-          const parser = new DecisionStreamParser(provider.protocol, () => progress?.());
+          const parser = new DecisionStreamParser(apiProtocol, () => progress?.());
           let active = true;
           let raw: string;
           try {
@@ -435,7 +472,7 @@ export async function generate(provider: Provider, config: AIConfig, system: str
           } finally { active = false; }
           signal.throwIfAborted();
           const data = parser.finish(raw), text = outputText(data); // Includes refusal and provider error checks.
-          const turn = readToolTurn(provider.protocol, data);
+          const turn = readToolTurn(apiProtocol, data);
           if (!turn) {
             requireActivation('模型未调用激活工具或未读完入口，请重试或更换支持工具调用的模型');
             if (text.trim() !== READY_TO_WRITE) return { text: finish(newParser(), raw) };

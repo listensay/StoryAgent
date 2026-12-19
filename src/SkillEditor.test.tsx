@@ -71,7 +71,8 @@ describe('SkillEditor', () => {
 
   it('renders Skills list with 编辑 for custom skills and 查看 for builtin-revise', () => {
     const html = render(<Skills store={store} />);
-    expect(html).toContain('技能管理');
+    expect(html).not.toContain('技能管理');
+    expect(html).toContain('新建 Skill');
     expect(html).toContain('编辑');
     expect(html).toContain('查看');
   });

@@ -7,7 +7,7 @@ export type CreationStage = z.infer<typeof creationStageSchema>;
 
 export const genreOptionSchema = z.object({ stage: z.literal('genre'), title: text, genre: text, premise: text });
 export const coreOptionSchema = z.object({
-  stage: z.literal('core'), title: text, theme: text, audience: text,
+  stage: z.literal('core'), title: text, theme: text, audience: z.string().default(''),
   form: z.enum(['long', 'short']), targetWords: z.number().int().positive(), synopsis: text, setting: text,
 });
 export const outlineOptionSchema = z.object({

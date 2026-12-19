@@ -5,10 +5,10 @@ use tauri::{AppHandle, Manager};
 fn connection(app: &AppHandle) -> Result<Connection, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let db = Connection::open(dir.join("storyagent.sqlite")).map_err(|e| e.to_string())?;
+    let mut db = Connection::open(dir.join("storyagent.sqlite")).map_err(|e| e.to_string())?;
     db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
-        CREATE TABLE IF NOT EXISTS workspace (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS provider_keys (provider_id TEXT PRIMARY KEY NOT NULL, secret TEXT NOT NULL CHECK(length(secret) > 0));").map_err(|e| e.to_string())?;
+    crate::db::init_schema(&mut db)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -26,20 +26,17 @@ fn connection(app: &AppHandle) -> Result<Connection, String> {
 #[tauri::command]
 pub fn load_workspace(app: AppHandle) -> Result<Option<String>, String> {
     let db = connection(&app)?;
-    let mut stmt = db
-        .prepare("SELECT data FROM workspace WHERE id=1")
-        .map_err(|e| e.to_string())?;
-    let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
-    let data: Option<String> = rows.next()
-        .map_err(|e| e.to_string())?
-        .map(|row| row.get(0).map_err(|e| e.to_string()))
-        .transpose()?;
-    let value = match &data {
-        Some(raw) => serde_json::from_str(raw).map_err(|_| "项目数据无效")?,
-        None => serde_json::Value::Null,
-    };
-    crate::proxy::apply_settings(crate::proxy::ProxySettings::from_workspace(&value)?);
-    Ok(data)
+    let value = crate::db::load_workspace(&db)?;
+    match value {
+        Some(val) => {
+            crate::proxy::apply_settings(crate::proxy::ProxySettings::from_workspace(&val)?);
+            Ok(Some(serde_json::to_string(&val).map_err(|e| e.to_string())?))
+        }
+        None => {
+            crate::proxy::apply_settings(crate::proxy::ProxySettings::from_workspace(&serde_json::Value::Null)?);
+            Ok(None)
+        }
+    }
 }
 
 #[tauri::command]
@@ -50,7 +47,8 @@ pub async fn save_workspace(app: AppHandle, data: String, checkpoint: Option<boo
 fn persist_workspace(app: AppHandle, data: String, checkpoint: bool) -> Result<(), String> {
     let value = serde_json::from_str::<serde_json::Value>(&data).map_err(|_| "项目数据无效".to_string())?;
     let proxy = crate::proxy::ProxySettings::from_workspace(&value)?;
-    connection(&app)?.execute("INSERT INTO workspace(id,data) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET data=excluded.data", params![data]).map_err(|e| e.to_string())?;
+    let mut db = connection(&app)?;
+    crate::db::save_workspace(&mut db, &value)?;
     crate::proxy::apply_settings(proxy);
     // Don't spend the first hourly snapshot on the pristine launch screen.
     let has_data = ["projects", "deletedProjects", "deletedChapters", "jobs", "providers", "imageProviders", "references"]

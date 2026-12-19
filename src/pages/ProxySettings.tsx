@@ -7,7 +7,7 @@ import { type Store } from '../useWorkspace';
 
 const modes = [{ value: 'system', label: '自动检测' }, { value: 'manual', label: '手动设置' }, { value: 'direct', label: '不使用代理' }];
 
-export function ProxySettingsSection({ store }: { store: Store }) {
+export function ProxySettingsSection({ store, showTitle = true }: { store: Store; showTitle?: boolean }) {
   const saved = store.state.proxy;
   const [draft, setDraft] = useState<ProxySettings>(saved);
   const [detection, setDetection] = useState<ProxyDetection>();
@@ -41,7 +41,7 @@ export function ProxySettingsSection({ store }: { store: Store }) {
   const addresses = detection && [...new Set([detection.http, detection.https].filter((value): value is string => !!value))];
 
   return <Paper component="section" className="surface">
-    <Group justify="space-between" mb="lg"><Title order={2}>网络代理</Title>{draft.mode === 'system' && <Button variant="default" disabled={detecting || saving} onClick={() => setDetectionTick(value => value + 1)}>检测代理</Button>}</Group>
+    {(showTitle || draft.mode === 'system') && <Group justify={showTitle ? 'space-between' : 'flex-end'} mb="lg">{showTitle && <Title order={2}>网络代理</Title>}{draft.mode === 'system' && <Button variant="default" disabled={detecting || saving} onClick={() => setDetectionTick(value => value + 1)}>检测代理</Button>}</Group>}
     <Stack component="form" gap="md" onSubmit={event => { event.preventDefault(); if (canSave && !saving) void save(); }}>
       <SimpleGrid cols={draft.mode === 'manual' ? { base: 1, sm: 2 } : 1} spacing="lg">
         <Box maw={draft.mode === 'manual' ? undefined : 320}><Select label="代理模式" value={draft.mode} options={modes} disabled={saving} onChange={mode => { setDraft(value => ({ mode: mode as ProxySettings['mode'], url: mode === 'manual' ? value.url : saved.url })); setError(''); }} /></Box>

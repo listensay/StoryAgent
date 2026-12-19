@@ -1,7 +1,7 @@
 import { Group, Stack, Table, Text } from '@mantine/core';
 import { useState } from 'react';
 import { Plus, FileUp, FolderOpen, Github, RefreshCw, Trash2 } from '../icons';
-import { Paper, TextInput, UnstyledButton, Title, Button, Confirm, EmptyState, Field, IconButton, ModalPresence, Modal, Badge, Switch } from '../components';
+import { Paper, TextInput, UnstyledButton, Button, Confirm, EmptyState, Field, IconButton, ModalPresence, Modal, Badge, Switch } from '../components';
 import { type Skill, taskNames } from '../domain';
 import { sameEdition } from '../skillVersions';
 import { expandFiles, githubSkills, mergeSkills, parseSkills } from '../skills';
@@ -33,7 +33,7 @@ export function Skills({ store }: { store: Store }) {
   if (editing && editing.id !== 'builtin-revise') {
     return <SkillEditor key={editing.id} store={store} skill={editing} onClose={() => setEditingId(undefined)} />;
   }
-  return <div className="page"><div className="section-heading"><div><Title order={2}>技能管理</Title><p className="muted">{store.state.skills.filter(s => s.enabled).length} 个已启用</p></div><div className="row"><Button icon={Github} disabled={busy} onClick={() => setGithub(true)}>GitHub 导入</Button><Button icon={FolderOpen} disabled={busy} onClick={() => void importFiles(true)}>选择文件夹</Button><Button icon={FileUp} disabled={busy} onClick={() => void importFiles()}>导入文件</Button><Button primary icon={Plus} onClick={() => setCreating(true)}>新建 Skill</Button></div></div>{!store.state.skills.length ? <EmptyState>暂无 Skill</EmptyState> : <Paper p={0} style={{ overflow: 'hidden' }}><Table.ScrollContainer minWidth={820}><Table verticalSpacing="md" horizontalSpacing="lg" highlightOnHover>
+  return <div className="page"><div className="section-heading"><p className="muted">{store.state.skills.filter(s => s.enabled).length} 个已启用</p><div className="row"><Button icon={Github} disabled={busy} onClick={() => setGithub(true)}>GitHub 导入</Button><Button icon={FolderOpen} disabled={busy} onClick={() => void importFiles(true)}>选择文件夹</Button><Button icon={FileUp} disabled={busy} onClick={() => void importFiles()}>导入文件</Button><Button primary icon={Plus} onClick={() => setCreating(true)}>新建 Skill</Button></div></div>{!store.state.skills.length ? <EmptyState>暂无 Skill</EmptyState> : <Paper p={0} style={{ overflow: 'hidden' }}><Table.ScrollContainer minWidth={820}><Table verticalSpacing="md" horizontalSpacing="lg" highlightOnHover>
       <Table.Thead><Table.Tr><Table.Th w="36%">Skill</Table.Th><Table.Th w="24%">适用任务</Table.Th><Table.Th>来源与版本</Table.Th><Table.Th>启用</Table.Th><Table.Th ta="right">操作</Table.Th></Table.Tr></Table.Thead>
       <Table.Tbody>{store.state.skills.map(skill => <Table.Tr key={skill.id}>
         <Table.Td><UnstyledButton w="100%" onClick={() => setEditingId(skill.id)}><Stack gap={4}><Text fw={600} size="sm">{skill.name}</Text><Text c="dimmed" size="sm" style={{ overflowWrap: 'anywhere' }}>{skill.description}</Text></Stack></UnstyledButton></Table.Td>

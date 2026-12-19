@@ -1,5 +1,7 @@
 mod articles;
 mod backups;
+mod cli;
+mod db;
 mod network;
 mod proxy;
 mod research;
@@ -34,6 +36,9 @@ pub fn run() {
             network::http_request,
             network::cancel_http,
             network::has_active_requests,
+            cli::cli_request,
+            cli::check_cli_command,
+            cli::get_cli_models,
             proxy::detect_proxy,
             proxy::validate_proxy_settings,
             updates::check_app_update,

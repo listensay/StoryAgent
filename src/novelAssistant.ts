@@ -8,7 +8,7 @@ import { preparationFields } from './writingRequirements';
 
 export const editableNoteKinds = ['character', 'relation', 'world', 'volume', 'scene', 'branch'] as const;
 const text = z.string().trim().min(1);
-const projectPatch = z.object({ title: text.optional(), genre: text.optional(), form: z.enum(['long', 'short']).optional(), targetWords: z.number().int().positive().optional(), theme: text.optional(), audience: text.optional(), synopsis: text.optional(), outline: text.optional() }).strict();
+const projectPatch = z.object({ title: text.optional(), genre: text.optional(), form: z.enum(['long', 'short']).optional(), targetWords: z.number().int().positive().optional(), theme: text.optional(), synopsis: text.optional(), outline: text.optional() }).strict();
 const resultSchema = z.object({
   reply: text,
   project: projectPatch.optional(),

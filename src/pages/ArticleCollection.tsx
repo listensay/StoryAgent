@@ -24,7 +24,7 @@ const searchFields = [
 ] as const;
 const emptySearch: BookSearchRule = { url: '', method: 'GET', body: '', encoding: 'utf-8', resultSelector: '', titleSelector: '', linkSelector: '', authorSelector: '', introSelector: '', nextSelector: '', emptySelector: '' };
 
-export function ArticleCollection({ store }: { store: Store }) {
+export function ArticleCollection({ store, showTitle = true }: { store: Store; showTitle?: boolean }) {
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<ArticleRule>();
   const [remove, setRemove] = useState<ArticleRule>();
@@ -47,7 +47,7 @@ export function ArticleCollection({ store }: { store: Store }) {
   };
   return <>
     <Paper component="section" className="surface"><Stack gap="lg">
-      <Group justify="space-between"><Title order={2}>文章采集</Title><Button icon={Plus} onClick={() => edit()}>添加规则</Button></Group>
+      <Group justify={showTitle ? 'space-between' : 'flex-end'}>{showTitle && <Title order={2}>文章采集</Title>}<Button icon={Plus} onClick={() => edit()}>添加规则</Button></Group>
       <TextInput aria-label="搜索采集规则" placeholder="搜索名称或网站" value={search} onChange={event => setSearch(event.target.value)} />
       {rules.length ? <Table.ScrollContainer minWidth={600}><Table verticalSpacing="md" horizontalSpacing="sm"><Table.Thead><Table.Tr><Table.Th>名称</Table.Th><Table.Th>网站</Table.Th><Table.Th>操作</Table.Th></Table.Tr></Table.Thead><Table.Tbody>{rules.map(rule => <Table.Tr key={rule.id}>
         <Table.Td><Text fw={500} size="sm">{rule.name}</Text></Table.Td><Table.Td><Text size="sm" style={{ overflowWrap: 'anywhere' }}>{rule.siteUrl}</Text></Table.Td>

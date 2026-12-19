@@ -12,7 +12,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
 vi.mock('./platform', async original => ({ ...await original<typeof import('./platform')>(), http: vi.fn() }));
 
-type Protocol = Provider['protocol'];
+type Protocol = Exclude<Provider['protocol'], 'cli'>;
 type Json = Record<string, any>;
 const protocols = ['chat', 'responses', 'anthropic', 'gemini'] as const;
 const config = { ...newAISelection(), ...defaultAdvanced(), providerId: 'p', model: 'm' };

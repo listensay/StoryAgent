@@ -44,6 +44,27 @@ export async function saveCredential(id: string, key: string) {
 export function hasActiveRequests(): Promise<boolean> {
   return invoke('has_active_requests');
 }
+export function checkCliCommand(command: string): Promise<{ path: string; version: string | null }> {
+  return invoke('check_cli_command', { command });
+}
+export function getCliModels(preset: string, command: string): Promise<string[]> {
+  return invoke('get_cli_models', { preset, command });
+}
+export async function runCli(request: { command: string; args: string[]; stdin?: string; signal?: AbortSignal; onChunk?: (text: string) => void }): Promise<{ status: number; stdout: string; stderr: string }> {
+  request.signal?.throwIfAborted();
+  const id = uid();
+  const decoder = new TextDecoder();
+  const unlisten = request.onChunk ? await listen<{ id: string; bytes: number[] }>('cli-chunk', event => { if (event.payload.id === id) request.onChunk?.(decoder.decode(new Uint8Array(event.payload.bytes), { stream: true })); }) : () => {};
+  const abort = () => { void invoke('cancel_http', { id }).catch(() => {}); };
+  request.signal?.addEventListener('abort', abort, { once: true });
+  try {
+    request.signal?.throwIfAborted();
+    const response = await invoke<{ status: number; stdout: string; stderr: string }>('cli_request', { request: { id, command: request.command, args: request.args, stdin: request.stdin ?? null } });
+    const tail = decoder.decode(); if (tail) request.onChunk?.(tail);
+    request.signal?.throwIfAborted();
+    return response;
+  } finally { unlisten(); request.signal?.removeEventListener('abort', abort); }
+}
 type Multipart = { fields: Record<string, string>; files: { field: string; name: string; mime: string; bytes: number[] }[] };
 type Request = { url: string; method?: string; headers?: Record<string, string>; body?: string; form?: Multipart; providerId?: string; keyHeader?: string; keyPrefix?: string; signal?: AbortSignal; onChunk?: (text: string) => void; binary?: boolean };
 export class HttpError extends Error {

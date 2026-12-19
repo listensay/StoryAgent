@@ -48,7 +48,7 @@ export function NovelAssistant({ project, store, opened, onClose, onSettings }: 
     </Box>
     <Stack gap="sm" pt="md" className="modal-footer">
       <Textarea label="修改要求" placeholder="粘贴新总纲，或描述需要统一调整的内容" value={message} onChange={event => setMessage(event.currentTarget.value)} autosize minRows={2} maxRows={5} maxLength={100000} data-autofocus onKeyDown={event => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && configured) { event.preventDefault(); send(); } }} />
-      <Group justify="space-between"><Group gap="sm"><Button icon={Upload} disabled={!!active} onClick={() => void importOutline()}>导入总纲</Button><Button disabled={!!active || !configured || !project.outline.trim() || !!message.trim()} onClick={() => send('以当前故事总纲为准，统一更新简介、主题、读者定位、全部卷纲、人物及关系、世界设定、场景、分支和已有章节计划，处理与总纲冲突的旧内容。')}>按总纲同步</Button></Group>{active ? <Button icon={Pause} onClick={() => store.stop(active.id)}>停止回复</Button> : <Button primary disabled={!message.trim() || !configured} onClick={() => send()}>发送</Button>}</Group>
+      <Group justify="space-between"><Group gap="sm"><Button icon={Upload} disabled={!!active} onClick={() => void importOutline()}>导入总纲</Button><Button disabled={!!active || !configured || !project.outline.trim() || !!message.trim()} onClick={() => send('以当前故事总纲为准，统一更新简介、主题、全部卷纲、人物及关系、世界设定、场景、分支和已有章节计划，处理与总纲冲突的旧内容。')}>按总纲同步</Button></Group>{active ? <Button icon={Pause} onClick={() => store.stop(active.id)}>停止回复</Button> : <Button primary disabled={!message.trim() || !configured} onClick={() => send()}>发送</Button>}</Group>
     </Stack>
   </Modal>;
 }

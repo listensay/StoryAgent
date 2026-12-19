@@ -18,9 +18,9 @@ export function needsMemory(state: Workspace, project: Project, chapter: Project
 
 export const parseJSON = (text: string) => JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, ''));
 export const parseMemory = (text: string) => memoryResultSchema.parse(parseJSON(text));
-const preparationSchema = z.object({ theme: z.string(), audience: z.string(), synopsis: z.string(), outline: z.string(), notes: z.array(z.object({ kind: z.enum(['character', 'relation', 'world']), title: z.string(), body: z.string(), source: z.string().optional(), target: z.string().optional() })) });
+const preparationSchema = z.object({ theme: z.string(), synopsis: z.string(), outline: z.string(), notes: z.array(z.object({ kind: z.enum(['character', 'relation', 'world']), title: z.string(), body: z.string(), source: z.string().optional(), target: z.string().optional() })) });
 export const parsePreparation = (text: string) => preparationSchema.parse(parseJSON(text));
-export const preparationSnapshot = (p: Project) => JSON.stringify({ title: p.title, genre: p.genre, targetWords: p.targetWords, theme: p.theme, audience: p.audience, synopsis: p.synopsis, outline: p.outline, notes: p.notes.map(({ graphPosition: _, ...note }) => note), referenceIds: p.referenceIds, skillIds: p.skillIds });
+export const preparationSnapshot = (p: Project) => JSON.stringify({ title: p.title, genre: p.genre, targetWords: p.targetWords, theme: p.theme, synopsis: p.synopsis, outline: p.outline, notes: p.notes.map(({ graphPosition: _, ...note }) => note), referenceIds: p.referenceIds, skillIds: p.skillIds });
 export function requirePreparation(project?: Project) {
   if (!project?.title.trim() || !project.genre.trim() || !Number.isInteger(project.targetWords) || project.targetWords < 1) throw new Error('请填写书名、题材和目标字数');
 }
@@ -94,7 +94,7 @@ export function acceptPreparation(state: Workspace, job: Job, step: JobStep) {
   if (!project) throw new Error('小说已移除');
   if (job.preparationBase !== preparationSnapshot(project)) throw new Error('创作准备已更新，请重新生成或手动合并');
   const result = parsePreparation(step.output);
-  for (const key of ['theme', 'audience', 'synopsis', 'outline'] as const) if (!project[key].trim()) project[key] = result[key];
+  for (const key of ['theme', 'synopsis', 'outline'] as const) if (!project[key].trim()) project[key] = result[key];
   for (const note of result.notes.filter(note => note.kind !== 'relation')) if (!project.notes.some(n => n.kind === note.kind && n.title === note.title)) project.notes.push({ kind: note.kind, title: note.title, body: note.body, id: uid(), chapterId: '', status: 'planned' });
   const characters = project.notes.filter(note => note.kind === 'character');
   for (const note of result.notes.filter(note => note.kind === 'relation')) {

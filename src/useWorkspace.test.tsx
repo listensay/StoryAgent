@@ -36,7 +36,6 @@ beforeEach(() => {
   const state = emptyWorkspace(), project = newProject('保存测试', 'long');
   project.genre = '悬疑';
   project.theme = '真相与代价';
-  project.audience = '悬疑读者';
   project.synopsis = '雨夜敲门引发的旧案调查。';
   project.outline = '主角顺着线索查明当年真相。';
   project.notes = [

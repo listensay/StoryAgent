@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildCharacterGraph, characterMentions, characterPositions, layoutCharacters, newCharacterRelation, relationByNames, resolveCharacterRelation, retainCharacterRelations } from './characterRelations';
+import { buildCharacterGraph, characterMentions, newCharacterRelation, relationByNames, resolveCharacterRelation, retainCharacterRelations } from './characterRelations';
 import { createJob, defaultAdvanced, emptyWorkspace, newAISelection, newProject, parseWorkspace, type Note } from './domain';
 import { acceptPreparation, preparationSnapshot } from './jobWorkflow';
 import { buildPrompt } from './prompts';
@@ -7,7 +7,7 @@ import { buildPrompt } from './prompts';
 const character = (id: string, title: string, body = ''): Note => ({ id, title, body, kind: 'character', status: 'planned', chapterId: '' });
 const characters = () => [character('a', '林舟'), character('b', '许宁'), character('c', '沈青')];
 
-describe('人物关系解析与布局', () => {
+describe('人物关系解析', () => {
   it('保留结构化关系，人物改名后仍然连接，删除双方之一后不推测替代人物', () => {
     const notes = characters(), relation = newCharacterRelation('a', 'b', '同伴', '林舟和沈青相识');
     notes[0].title = '林远';
@@ -37,14 +37,6 @@ describe('人物关系解析与布局', () => {
     expect(graph.relations[1]).toMatchObject({ sourceId: 'a', targetId: 'c', title: '- 沈青：导师' });
     expect(graph.unlinked).toEqual([unlinked]);
   });
-  it('空图、孤立人物与多条关系都能得到不重叠的有限位置', () => {
-    expect(layoutCharacters([], [])).toEqual({});
-    const notes = characters(), graph = buildCharacterGraph([...notes, newCharacterRelation('a', 'b', '同伴'), newCharacterRelation('b', 'a', '竞争')]);
-    const positions = layoutCharacters(graph.characters, graph.relations);
-    expect(Object.keys(positions)).toHaveLength(3);
-    for (const position of Object.values(positions)) { expect(Number.isFinite(position.x)).toBe(true); expect(Number.isFinite(position.y)).toBe(true); }
-    expect(new Set(Object.values(positions).map(position => JSON.stringify(position))).size).toBe(3);
-  });
   it('SQLite 工作区序列化保留关系与节点位置，旧项目保持兼容', () => {
     const state = emptyWorkspace(), project = newProject('测试', 'long'); state.projects.push(project);
     const notes = characters(); notes[0].graphPosition = { x: -42, y: 185.5 };
@@ -52,19 +44,6 @@ describe('人物关系解析与布局', () => {
     const restored = parseWorkspace(JSON.stringify(state));
     expect(restored.projects[0].notes).toEqual(project.notes);
     expect(parseWorkspace(JSON.stringify({ ...state, projects: [{ ...project, notes: characters() }] })).projects[0].notes).toEqual(characters());
-  });
-  it('环状关系保持紧凑布局，不沿关系方向延伸成长链', () => {
-    const notes = Array.from({ length: 12 }, (_, index) => character(String(index), `人物${index}`));
-    const graph = buildCharacterGraph([...notes, ...notes.map((note, index) => newCharacterRelation(note.id, notes[(index + 1) % notes.length].id, '同伴'))]);
-    const positions = Object.values(layoutCharacters(graph.characters, graph.relations));
-    expect(Math.max(...positions.map(point => point.x)) - Math.min(...positions.map(point => point.x))).toBeLessThan(1000);
-    expect(Math.max(...positions.map(point => point.y)) - Math.min(...positions.map(point => point.y))).toBeLessThan(500);
-  });
-  it('添加人物时保留手动布局，并把新增节点放到未被占用的位置', () => {
-    const notes = characters(); notes[0].graphPosition = { x: 32, y: 32 };
-    const positions = characterPositions(notes, { a: { x: 900, y: 900 }, b: { x: 32, y: 32 }, c: { x: 32, y: 32 } });
-    expect(positions.a).toEqual({ x: 32, y: 32 });
-    expect(positions.b.y).toBeGreaterThan(positions.a.y + 92); expect(positions.c.y).toBeGreaterThan(positions.b.y + 92);
   });
   it('人物改名前保存档案和旧文本中的关系，改名与后续编辑不会丢失或重复连线', () => {
     const notes = characters(); notes[0].body = '人物关系：沈青是导师';
@@ -82,7 +61,7 @@ describe('AI 生成关系采用与上下文', () => {
   it('先保存人物再关联关系，不合并不同双方的同名关系，并让写作获得双方姓名', () => {
     const state = emptyWorkspace(), project = newProject('测试', 'long'); project.genre = '悬疑'; state.projects.push(project);
     const job = createJob(project, 'prepare', { ...newAISelection(), ...defaultAdvanced() }, undefined, ''); job.preparationBase = preparationSnapshot(project);
-    job.steps[0].output = JSON.stringify({ theme: '', audience: '', synopsis: '', outline: '', notes: [
+    job.steps[0].output = JSON.stringify({ theme: '', synopsis: '', outline: '', notes: [
       { kind: 'relation', title: '同伴', body: '共同调查', source: '林舟', target: '许宁' },
       ...characters().map(note => ({ kind: note.kind, title: note.title, body: note.body })),
       { kind: 'relation', title: '同伴', body: '保存证据', source: '许宁', target: '沈青' },
@@ -99,7 +78,7 @@ describe('AI 生成关系采用与上下文', () => {
   it('仅调整人物图位置不阻止采用，编辑人物设定仍会阻止采用', () => {
     const state = emptyWorkspace(), project = newProject('测试', 'long'); state.projects.push(project); project.notes = characters();
     const job = createJob(project, 'prepare', { ...newAISelection(), ...defaultAdvanced() }, undefined, ''); job.preparationBase = preparationSnapshot(project);
-    job.steps[0].output = '{"theme":"主题","audience":"","synopsis":"","outline":"","notes":[]}';
+    job.steps[0].output = '{"theme":"主题","synopsis":"","outline":"","notes":[]}';
     project.notes[0].graphPosition = { x: 100, y: 200 };
     expect(() => acceptPreparation(state, job, job.steps[0])).not.toThrow();
     job.preparationBase = preparationSnapshot(project); project.notes[0].body = '新动机';

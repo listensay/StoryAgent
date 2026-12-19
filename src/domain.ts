@@ -17,7 +17,7 @@ export const now = () => new Date().toISOString();
 export const taskNames = { revise: '小说 AI', draft: '起草', continue: '续写', rewrite: '改写', review: '审稿', plan: '故事规划', memory: '提取记忆', scan: '扫榜选题', analyze: '拆文', style: '提取 Skill', prepare: '完善创作准备', summary: '生成摘要', train: 'Skill 训练', collect: '采集正文' } as const;
 export type TaskKind = keyof typeof taskNames;
 export const chapterWritingKinds: readonly TaskKind[] = ['draft', 'continue', 'rewrite', 'review', 'plan'];
-export const noteNames = { character: '人物', relation: '人物关系', world: '世界设定', volume: '卷纲', scene: '场景', branch: '情节分支', fact: '正文事实', state: '人物状态', timeline: '时间线', foreshadow: '伏笔', knowledge: '知情状态' } as const;
+export const noteNames = { character: '人物', relation: '人物关系', world: '世界观设定', volume: '卷纲', scene: '场景', branch: '情节分支', fact: '正文事实', state: '人物状态', timeline: '时间线', foreshadow: '伏笔', knowledge: '知情状态' } as const;
 export type NoteKind = keyof typeof noteNames;
 const taskSchema = z.enum(Object.keys(taskNames) as [TaskKind, ...TaskKind[]]);
 const noteSchema = z.object({ id: z.string(), kind: z.enum(Object.keys(noteNames) as [NoteKind, ...NoteKind[]]), title: z.string(), body: z.string(), chapterId: z.string().default(''), status: z.enum(['confirmed', 'planned', 'reference']).default('planned'), relation: z.object({ sourceId: z.string(), targetId: z.string() }).optional(), graphPosition: z.object({ x: z.number().finite(), y: z.number().finite() }).optional() });
@@ -33,7 +33,9 @@ export const defaultAdvanced = (): z.infer<typeof advancedSchema> => ({ temperat
 export const DEFAULT_AI_RETRIES = 10;
 export const MAX_AI_RETRIES = 100;
 const retryCountSchema = z.number().int().min(0).max(MAX_AI_RETRIES);
-const providerSchema = z.object({ id: z.string(), name: z.string(), protocol: z.enum(['chat', 'responses', 'anthropic', 'gemini']), baseUrl: z.string(), hasKey: z.boolean(), models: z.array(z.string()), enabled: z.boolean(), concurrency: z.number().int().min(1).max(16).optional(), maxRetries: retryCountSchema.default(DEFAULT_AI_RETRIES), advanced: advancedSchema.default(defaultAdvanced) });
+const cliConfigSchema = z.object({ preset: z.enum(['claude', 'codex', 'gemini', 'agy', 'custom']).default('claude'), command: z.string(), args: z.string() });
+export type CliConfig = z.infer<typeof cliConfigSchema>;
+const providerSchema = z.object({ id: z.string(), name: z.string(), protocol: z.enum(['chat', 'responses', 'anthropic', 'gemini', 'cli']), baseUrl: z.string(), cli: cliConfigSchema.optional(), hasKey: z.boolean(), models: z.array(z.string()), enabled: z.boolean(), concurrency: z.number().int().min(1).max(16).optional(), maxRetries: retryCountSchema.default(DEFAULT_AI_RETRIES), advanced: advancedSchema.default(defaultAdvanced) });
 const effortValues = ['default', 'low', 'medium', 'high', 'xhigh'] as const;
 const selectionSchema = z.object({ providerId: z.string(), model: z.string(), effort: z.enum(effortValues) });
 const aiConfigSchema = selectionSchema.extend(advancedSchema.shape);
@@ -92,7 +94,7 @@ export type JobStep = z.infer<typeof stepSchema>;
 
 const builtin = (name: string, description: string, tasks: TaskKind[], content: string): Skill => ({ id: `builtin-${tasks[0]}`, name, description, tasks, source: '内置', version: '1.0', enabled: true, builtin: true, files: [{ path: 'SKILL.md', content }], revisions: [] });
 export const builtinSkills = [
-  builtin('小说 AI', '统一调整小说信息、人物、世界设定与故事规划', ['revise'], novelAssistantSkill),
+  builtin('小说 AI', '统一调整小说信息、人物、世界观设定与故事规划', ['revise'], novelAssistantSkill),
   builtin('小说创作', '人物动机、场景推进与自然表达', ['draft', 'continue', 'rewrite'], '用人物的目标、阻碍和选择推进故事。场景应有清晰的视角、地点与行动。人物语言服从身份和情境，避免同质对话。用具体动作和细节表现情绪。长短句和段落随事件变化，不机械套用固定结构。不要为了制造悬念违反人物知情范围。章节结尾落在动作、画面或台词上。遵守已经确认的设定与正文，不擅自回收未计划的伏笔。仅输出小说正文。'),
   builtin('故事规划', '主题、人物弧线与情节因果', ['plan'], '从主题、读者预期、主角目标、阻力和代价出发设计故事。用因果关系组织事件，区分全书、卷、章节和场景层级。列出关键转折、人物变化、伏笔与回收。短篇围绕集中冲突，长篇允许多线但保持主线推进。未确定信息给出可选方案，不能当成既定事实。避免强制套用固定套路。'),
   builtin('审稿与连续性', '正文质量、逻辑和跨章一致性', ['review', 'memory'], '审稿检查人物动机、因果、时空、人物位置、持有物、知情状态、语气、伏笔和重复表达。指出问题时引用原文并说明影响，区分事实矛盾与表达建议。提取记忆仅依据已提供正文，禁止把计划或参考当成已发生事件。'),
@@ -152,9 +154,24 @@ function stripReferenceNotes(input: unknown) {
     if (item?.linkedNoteIds && removedIds.size) item.linkedNoteIds = item.linkedNoteIds.filter(id => !removedIds.has(id));
   }
 }
+const chapterlessNoteKinds = new Set(['world', 'character', 'relation', 'volume', 'scene', 'branch']);
+function clearNonMemoryChapterLinks(input: unknown) {
+  if (!input || typeof input !== 'object') return;
+  type RawNote = { kind?: string; chapterId?: string };
+  type RawProject = { notes?: RawNote[] };
+  const data = input as { projects?: RawProject[]; deletedProjects?: Array<{ project?: RawProject }> };
+  const clean = (project?: RawProject) => {
+    for (const note of project?.notes ?? []) {
+      if (note?.kind && chapterlessNoteKinds.has(note.kind)) note.chapterId = '';
+    }
+  };
+  for (const project of data.projects ?? []) clean(project);
+  for (const item of data.deletedProjects ?? []) clean(item?.project);
+}
 export function parseWorkspace(raw: string): Workspace {
   let input = JSON.parse(raw);
   stripReferenceNotes(input);
+  clearNonMemoryChapterLinks(input);
   // Existing training history remains readable; every resumed evaluation is manual.
   for (const job of input?.jobs ?? []) if (job.training) {
     job.training.judge = 'human';
@@ -249,7 +266,7 @@ export function exportNovel(project: Project, format: 'txt' | 'md'): string {
 }
 export function newAISelection(): AISelection { return { providerId: '', model: '', effort: 'default' }; }
 export function supportedEfforts(protocol?: Provider['protocol']): readonly AISelection['effort'][] {
-  return protocol === 'chat' || protocol === 'responses' ? effortValues : effortValues.filter(effort => effort !== 'xhigh');
+  return protocol === 'chat' || protocol === 'responses' || protocol === 'cli' ? effortValues : effortValues.filter(effort => effort !== 'xhigh');
 }
 export function normalizeAISelection(selection: AISelection, providers: Provider[]): AISelection {
   const provider = providers.find(p => p.id === selection.providerId && p.enabled && p.models.length);
@@ -287,9 +304,16 @@ export function validateProvider(provider: Provider): void {
   if (!retryCountSchema.safeParse(provider.maxRetries).success) throw new Error(`失败重试次数须为 0 至 ${MAX_AI_RETRIES} 的整数`);
   if (provider.concurrency !== undefined && (!Number.isInteger(provider.concurrency) || provider.concurrency < 1 || provider.concurrency > 16)) throw new Error('AI 并发数量须为 1 至 16');
   if (!provider.name.trim()) throw new Error('请填写供应商名称');
-  let url;
-  try { url = new URL(provider.baseUrl); } catch { throw new Error('请填写有效的 API 地址'); }
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('请填写有效的 API 地址');
+  if (provider.protocol === 'cli') {
+    const command = provider.cli?.command.trim() ?? '';
+    if (!command) throw new Error('请填写 CLI 命令');
+    if (command.includes('\0')) throw new Error('CLI 命令包含无效字符');
+    if (provider.cli?.args.includes('\0')) throw new Error('命令参数包含无效字符');
+  } else {
+    let url;
+    try { url = new URL(provider.baseUrl); } catch { throw new Error('请填写有效的 API 地址'); }
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('请填写有效的 API 地址');
+  }
   if (!provider.models.length || provider.models.some(m => !m.trim())) throw new Error('请至少选择一个模型');
   validateAdvanced(provider.advanced, provider.protocol);
 }

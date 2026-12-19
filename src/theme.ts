@@ -1,6 +1,6 @@
 import { createTheme, ActionIcon, Badge, Button, Checkbox, Group, Input, InputWrapper, Modal, NavLink, NumberInput, Paper, ScrollArea, Select, Tabs, Text, Textarea, Tooltip, type ScrollAreaAutosizeProps } from '@mantine/core';
 import { createElement } from 'react';
-import { Check } from './icons';
+import { Check, Minus } from './icons';
 import classes from './theme.module.css';
 
 function ModalScrollArea(props: ScrollAreaAutosizeProps) {
@@ -27,7 +27,7 @@ export const theme = createTheme({
   components: {
     Button: Button.extend({ defaultProps: { size: 'sm', radius: 'xl' }, styles: { root: { fontSize: '14px', fontWeight: 500, flexShrink: 0 } } }),
     ActionIcon: ActionIcon.extend({ defaultProps: { size: 34, variant: 'subtle', color: 'gray' } }),
-    Checkbox: Checkbox.extend({ defaultProps: { size: 'sm', icon: ({ indeterminate: _indeterminate, ...props }) => createElement(Check, props) }, styles: { label: { fontSize: 14 } } }),
+    Checkbox: Checkbox.extend({ defaultProps: { size: 'sm', icon: ({ indeterminate, ...props }) => createElement(indeterminate ? Minus : Check, props) }, styles: { label: { fontSize: 14 } } }),
     NumberInput: NumberInput.extend({ defaultProps: { hideControls: true } }),
     Select: Select.extend({
       classNames: { option: classes.selectOption },

@@ -8,7 +8,7 @@ import { buildCharacterGraph } from './characterRelations';
 import { missingWritingRequirements } from './writingRequirements';
 
 const genres = () => ({ options: Array.from({ length: 6 }, (_, index) => ({ title: `题材${index + 1}`, genre: `科幻悬疑${index + 1}`, premise: `修复记忆的主角卷入案件${index + 1}` })) });
-const cores = () => ({ options: Array.from({ length: 3 }, (_, index) => ({ title: `记忆修复师${index + 1}`, theme: '记忆与身份', audience: '悬疑读者', form: 'long', targetWords: 300000, synopsis: '修复师发现自己的记忆曾被删除。', setting: '每次修复会失去自己的一段记忆；主角必须追查幕后机构。' })) });
+const cores = () => ({ options: Array.from({ length: 3 }, (_, index) => ({ title: `记忆修复师${index + 1}`, theme: '记忆与身份', form: 'long', targetWords: 300000, synopsis: '修复师发现自己的记忆曾被删除。', setting: '每次修复会失去自己的一段记忆；主角必须追查幕后机构。' })) });
 const outlines = () => ({ options: Array.from({ length: 3 }, (_, index) => ({ title: `结构${index + 1}`, summary: '从失踪案揭开记忆交易的真相。', outline: '失踪案引出机构阴谋，主角用自己的记忆保存证据，最终公开真相。', characters: [{ name: '林舟', role: '记忆修复师', motivation: '找回失踪的亲人', arc: '从交易记忆到守护事实', relations: '与调查员合作' }, { name: '许宁', role: '调查员', motivation: '揭开机构真相', arc: '从怀疑到信任', relations: '林舟的同伴' }], volumes: [{ title: '失踪记录', summary: '调查失踪案并发现机构。', turningPoints: '修复的记忆指向自己。', ending: '取得机构线索，进入下一卷。' }, { title: '记忆证据', summary: '揭开交易链并保存证据。', turningPoints: '主角必须牺牲记忆。', ending: '真相公开，亲人获救。' }] })) });
 function workspace(): Workspace {
   const state = emptyWorkspace();
@@ -41,7 +41,7 @@ describe('guided novel creation', () => {
     expect(() => projectFromCreation(draft)).toThrow('选择');
     complete(state, draft, 'core'); complete(state, draft, 'outline');
     const project = projectFromCreation(draft);
-    expect(project).toMatchObject({ title: '记忆修复师1', genre: '科幻悬疑、双人调查', form: 'long', targetWords: 300000, theme: '记忆与身份', audience: '悬疑读者' });
+    expect(project).toMatchObject({ title: '记忆修复师1', genre: '科幻悬疑、双人调查', form: 'long', targetWords: 300000, theme: '记忆与身份' });
     expect(() => requirePreparation(project)).not.toThrow();
     expect(project.outline).toContain('## 人物'); expect(project.outline).toContain('第2卷 记忆证据');
     expect(project.notes.filter(note => note.kind === 'character')).toHaveLength(2);
@@ -183,7 +183,6 @@ describe('manual novel creation', () => {
       form: 'long',
       targetWords: 300000,
       theme: '',
-      audience: '',
       synopsis: '',
       outline: '',
       notes: [],
@@ -216,7 +215,6 @@ describe('manual novel creation', () => {
       form: 'long',
       targetWords: 180000,
       theme: '  记忆与代价  ',
-      audience: '  社会派悬疑读者  ',
       synopsis: '  雨夜失踪案牵出十年前的旧事。  ',
       setting: '  临江旧城常年阴雨，档案局封存着失落卷宗。  ',
       outline: '  第一卷追查失踪者；第二卷揭开档案真相。  ',
@@ -239,7 +237,6 @@ describe('manual novel creation', () => {
       form: 'long',
       targetWords: 180000,
       theme: '记忆与代价',
-      audience: '社会派悬疑读者',
       synopsis: '雨夜失踪案牵出十年前的旧事。',
       outline: '第一卷追查失踪者；第二卷揭开档案真相。',
     });

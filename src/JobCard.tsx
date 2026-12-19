@@ -5,7 +5,7 @@ import { type Store } from './useWorkspace';
 import { Paper, UnstyledButton, Title, Button, Diff, EmptyState, IconButton, ModalPresence, Modal, Badge, type ModalVisibilityProps } from './components';
 import { AIControls } from './AIControls';
 import { Markdown } from './Markdown';
-import { Accordion, Box, Group, SimpleGrid, Stack, Text } from '@mantine/core';
+import { Accordion, Box, Group, Stack, Text } from '@mantine/core';
 import { useAIScroll } from './useAIScroll';
 import { canAcceptWritingStep, parseMemory, parsePreparation, writingComparison } from './jobWorkflow';
 import { composedSkillText, parseSkillComposition } from './skillExtraction';
@@ -77,7 +77,7 @@ export const JobResult = memo(function JobResult({ output, generating, preparati
   }, [output, generating, memory]);
   useEffect(() => { if (generating) scrollToBottom(); }, [generating, scrollToBottom]);
   return <Box ref={contentRef} className="result">{remembered ? <Stack gap="lg"><Markdown size={textSize} onError={onError}>{remembered.summary}</Markdown>{remembered.notes.map((note, index) => <Stack key={index} gap="xs"><Group gap="xs"><Badge>{noteNames[note.kind]}</Badge><Text fw={500}>{note.title}</Text></Group><Markdown size={textSize} onError={onError}>{note.body}</Markdown></Stack>)}</Stack> : prepared ? <Stack gap="lg">
-    <SimpleGrid cols={{ base: 1, sm: 2 }}>{([['主题', prepared.theme], ['读者定位', prepared.audience]] as const).filter(([, value]) => value.trim()).map(([label, value]) => <Stack key={label} gap="xs"><Text fw={500}>{label}</Text><Markdown size={textSize} onError={onError}>{value}</Markdown></Stack>)}</SimpleGrid>
+    {prepared.theme.trim() && <Stack gap="xs"><Text fw={500}>主题</Text><Markdown size={textSize} onError={onError}>{prepared.theme}</Markdown></Stack>}
     {([['简介', prepared.synopsis], ['故事总纲', prepared.outline]] as const).filter(([, value]) => value.trim()).map(([label, value]) => <Stack key={label} gap="sm"><Title order={4}>{label}</Title><Markdown size={textSize} onError={onError}>{value}</Markdown></Stack>)}
     {prepared.notes.map((note, index) => <Stack key={index} gap="sm"><Group gap="xs"><Badge>{noteNames[note.kind]}</Badge><Text fw={500}>{note.title}</Text></Group>{note.kind === 'relation' && note.source && note.target && <Text size="sm" c="dimmed">{note.source} · {note.target}</Text>}<Markdown size={textSize} onError={onError}>{note.body}</Markdown></Stack>)}
   </Stack> : <Markdown size={textSize} onError={onError} onCitation={sourceText ? cite : undefined}>{output}</Markdown>}</Box>;

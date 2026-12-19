@@ -64,7 +64,7 @@ describe('创作准备与自动写作流程', () => {
   it('仅补全缺失设定，并拒绝覆盖生成期间的编辑', () => {
     const { state, project } = setup(); project.theme = '用户主题';
     const job = createJob(project, 'prepare', ai, undefined, ''); job.preparationBase = preparationSnapshot(project);
-    job.steps[0].output = JSON.stringify({ theme: 'AI主题', audience: '青年', synopsis: '简介', outline: '大纲', notes: [{ kind: 'character', title: '主角', body: '寻找失踪朋友' }] });
+    job.steps[0].output = JSON.stringify({ theme: 'AI主题', synopsis: '简介', outline: '大纲', notes: [{ kind: 'character', title: '主角', body: '寻找失踪朋友' }] });
     acceptPreparation(state, job, job.steps[0]); expect(project.theme).toBe('用户主题'); expect(project.synopsis).toBe('简介'); expect(project.notes).toHaveLength(1);
     expect(() => acceptPreparation(state, job, job.steps[0])).toThrow('已更新');
   });

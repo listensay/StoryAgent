@@ -5,7 +5,7 @@ export type WritingTools = {
   execute: (name: string, args: unknown, maxChars: number) => string;
   pendingRequired?: () => string[];
 };
-type Protocol = Provider['protocol'];
+type Protocol = Exclude<Provider['protocol'], 'cli'>;
 type Json = Record<string, any>; // Native assistant items are opaque except for the function-call envelope.
 export type ModelRequest = { url: string; body: Record<string, unknown>; headers: Record<string, string> };
 type Call = { name: string; id?: string; args: unknown };

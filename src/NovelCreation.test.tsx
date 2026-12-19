@@ -64,9 +64,10 @@ describe('新建小说页面', () => {
 
   it('手动输入模式隐藏 AI 专属操作与三步向导，展示完整手动录入表单', () => {
     const html = renderPage({ draft: newCreationDraft('科幻', '旧城调查'), mode: 'manual' });
-    for (const text of ['新建小说', '返回小说', '书名', '题材', '形式', '长篇', '目标字数', '300,000', '主题', '读者定位', '简介', '核心设定', '故事总纲', '主要人物', '添加人物', '创建小说']) {
+    for (const text of ['新建小说', '返回小说', '书名', '题材', '形式', '长篇', '目标字数', '300,000', '主题', '简介', '核心设定', '故事总纲', '主要人物', '添加人物', '创建小说']) {
       expect(html).toContain(text);
     }
+    expect(html).not.toContain('读者定位');
     expect(html).toMatch(/aria-selected="false"[^>]*>[\s\S]*?AI 生成/);
     expect(html).toMatch(/aria-selected="true"[^>]*>[\s\S]*?手动输入/);
     for (const hidden of ['重新开始', 'AI 设置', '创作方向', '生成核心设定', '旧城调查']) {
