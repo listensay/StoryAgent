@@ -54,6 +54,26 @@ describe('storyTree', () => {
     expect(formatStoryTree(roots)).toBe(journeyOutline);
   });
 
+  it('accepts fullwidth brackets, bold type labels, colons, and heading spacing', () => {
+    const roots = parseStoryTree([
+      '#【终局】：阻止记忆交易',
+      '',
+      '##  **［阶段］**：调查失踪案',
+      '',
+      '###   [事件] 发现被删除的证据',
+      '',
+      '#### **【支线】** 追查档案员',
+      '',
+      '支线揭开幕后交易。',
+    ].join('\n'));
+
+    expect(roots).toHaveLength(1);
+    expect(roots[0]).toMatchObject({ kind: 'goal', title: '阻止记忆交易' });
+    expect(roots[0].children[0]).toMatchObject({ kind: 'stage', title: '调查失踪案' });
+    expect(roots[0].children[0].children[0]).toMatchObject({ kind: 'event', title: '发现被删除的证据' });
+    expect(roots[0].children[0].children[0].children[0]).toMatchObject({ kind: 'branch', title: '追查档案员', body: '支线揭开幕后交易。' });
+  });
+
   it('preserves legacy outlines without tags, leading prose, bullet lists, and code blocks', () => {
     const legacy = [
       '全书围绕少年复仇展开。',

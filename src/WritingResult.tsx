@@ -14,7 +14,33 @@ export const writingStatuses: Record<Job['status'], string> = { queued: '排队�
 const stageNames: Record<string, string> = { plan: '细纲', draft: '正文', continue: '续写', rewrite: '改写', summary: '摘要', memory: '记忆' };
 const stepStatuses: Record<JobStep['status'], string> = { pending: '等待生成', running: '正在生成', ready: '已生成', accepted: '已采用' };
 
-export function WritingResult({ job, chapterId, project, store, onLocate }: { job: Job; chapterId: string; project: Project; store: Store; onLocate?: (start: number, end: number) => void }) {
+export function WritingResult({
+  job,
+  chapterId,
+  project,
+  store,
+  onLocate,
+  reviewDiffActive = false,
+  activeReviewIssueId,
+  onOpenReviewDiff,
+  onCloseReviewDiff,
+  rewriteDiffActive = false,
+  onOpenRewriteDiff,
+  onCloseRewriteDiff,
+}: {
+  job: Job;
+  chapterId: string;
+  project: Project;
+  store: Store;
+  onLocate?: (start: number, end: number) => void;
+  reviewDiffActive?: boolean;
+  activeReviewIssueId?: string;
+  onOpenReviewDiff?: (issueId?: string) => void;
+  onCloseReviewDiff?: () => void;
+  rewriteDiffActive?: boolean;
+  onOpenRewriteDiff?: () => void;
+  onCloseRewriteDiff?: () => void;
+}) {
   const steps = job.steps.filter(step => step.chapterId === chapterId);
   const chapter = project.chapters.find(c => c.id === chapterId);
   const [stepId, setStepId] = useState<string>();
@@ -40,16 +66,28 @@ export function WritingResult({ job, chapterId, project, store, onLocate }: { jo
       {steps.length > 1 && <Tabs value={step?.id} onChange={value => setStepId(value ?? undefined)}><Tabs.List aria-label="生成步骤">{steps.map(item => <Tabs.Tab key={item.id} value={item.id} rightSection={['ready', 'accepted'].includes(item.status) ? <Check size={14} /> : undefined}>{main?.paragraphAdoption && ['summary', 'memory'].includes(item.stage ?? '') ? '整稿' : ''}{stageNames[item.stage ?? ''] ?? taskNames[job.kind]}</Tabs.Tab>)}</Tabs.List></Tabs>}
     </Stack>
     {step ? <ScrollArea key={step.id} type="auto" scrollbars="y" offsetScrollbars className="writing-result-scroll" viewportProps={{ tabIndex: 0, role: 'region', 'aria-label': '生成稿内容' }}><Box className="writing-result-content">
-      {reviewReady && step.id === main?.id && <ReviewIssues job={job} chapterId={chapterId} project={project} store={store} onLocate={onLocate} />}
+      {reviewReady && step.id === main?.id && (
+        <ReviewIssues
+          job={job}
+          chapterId={chapterId}
+          project={project}
+          store={store}
+          diffActive={reviewDiffActive}
+          activeIssueId={activeReviewIssueId}
+          onOpenDiff={onOpenReviewDiff}
+          onCloseDiff={onCloseReviewDiff}
+          onLocate={onLocate}
+        />
+      )}
       {reviewReady && step.id === main?.id && main.reviewIssues ? null : step.output ? <JobResult output={step.output} generating={step.status === 'running'} preparation={false} textSize="md" memory={step.stage === 'memory'} sourceText="" onError={store.notify} onCitation={() => {}} /> : <EmptyState minHeight={160}>{step.status === 'pending' && ['paused', 'failed'].includes(job.status) ? '等待继续生成' : stepStatuses[step.status]}</EmptyState>}
     </Box></ScrollArea> : <EmptyState>本章暂无生成结果</EmptyState>}
     <Stack gap="sm" px="md" py="sm" className="writing-result-footer">
       {job.error && <Text c="red.8" size="sm" role="alert">{job.error}</Text>}
       <Group justify="space-between" gap="xs">
-        <Group gap="xs">{step?.output && <><Text size="sm" c="dimmed">{wordCount(step.output).toLocaleString()} 字</Text><IconButton icon={Copy} label="复制生成结果" onClick={() => void copy()} /></>}{canCompare && <IconButton icon={GitCompare} label="对比生成稿" onClick={() => setCompareId(step.id)} />}</Group>
+        <Group gap="xs">{step?.output && <><Text size="sm" c="dimmed">{wordCount(step.output).toLocaleString()} 字</Text><IconButton icon={Copy} label="复制生成结果" onClick={() => void copy()} /></>}{canCompare && <IconButton icon={GitCompare} label="对比生成稿" onClick={() => job.kind === 'rewrite' && onOpenRewriteDiff ? (rewriteDiffActive ? onCloseRewriteDiff?.() : onOpenRewriteDiff()) : setCompareId(step.id)} />}</Group>
         <Group gap="xs">{generating ? <Button icon={Pause} onClick={() => store.stop(job.id)}>停止</Button> : <>{['paused', 'failed'].includes(job.status) && <><IconButton icon={Settings2} label="任务 AI 设置" onClick={() => setAIOpen(true)} /><Button icon={Play} onClick={() => store.resumeJob(job.id)}>继续生成</Button><Button icon={RefreshCw} onClick={() => store.resumeJob(job.id, true)}>重试当前步骤</Button></>}<IconButton icon={Trash2} label="删除任务" onClick={() => store.update(state => { state.jobs = state.jobs.filter(item => item.id !== job.id); })} /></>}
           {step?.paragraphAdoption && <Button onClick={() => setRecordOpen(true)}>采用记录</Button>}
-          {canAccept && job.kind !== 'review' && <Button primary icon={Check} onClick={() => manuscript ? setReviewOpen(true) : store.accept(job.id, step.id)}>{manuscript ? remaining ? '采用剩余段落' : '逐段采用' : '采用'}</Button>}
+          {canAccept && job.kind !== 'review' && <Button primary icon={Check} onClick={() => manuscript ? (job.kind === 'rewrite' && onOpenRewriteDiff ? onOpenRewriteDiff() : setReviewOpen(true)) : store.accept(job.id, step.id)}>{manuscript ? remaining ? '采用剩余段落' : '逐段采用' : '采用'}</Button>}
         </Group>
       </Group>
     </Stack>

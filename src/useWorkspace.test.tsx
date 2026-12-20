@@ -70,7 +70,7 @@ describe('当前章节任务与列表清空', () => {
       expect(timeout).toBe(120_000);
       onReasoning?.('分析'); onText('门开了。');
       return new Promise(resolve => { finish = resolve; });
-    }).mockResolvedValueOnce('本章摘要').mockResolvedValueOnce('{"summary":"摘要","notes":[]}');
+    }).mockResolvedValueOnce('本章摘要');
     const id = store.launch({ kind: 'draft', projectId: project.id, chapterId: chapter.id });
     const job = () => store.stateRef.current.jobs.find(item => item.id === id)!;
     vi.mocked(loadWorkspace).mockResolvedValue(store.stateRef.current);
@@ -145,60 +145,66 @@ describe('正文保存与记忆提取', () => {
     expect(store.stateRef.current.projects[0].chapters[0].content).toBe(project.chapters[0].content + '他停了一下。');
     expect(store.stateRef.current.jobs).toEqual([]);
   });
-  it('手动保存先等待持久化成功，再仅为当前章节提取记忆', async () => {
+  it('手动保存只保存正文，不触发记忆提取', async () => {
+    mount(); const project = store.stateRef.current.projects[0], chapter = project.chapters[0];
+    await store.saveChapter(project.id, chapter.id);
+    expect(saveWorkspace).toHaveBeenCalledWith(store.stateRef.current);
+    expect(store.stateRef.current.jobs).toEqual([]);
+    expect(harness.updates).toContain('已保存');
+  });
+  it('发布章节先等待持久化成功，再仅为当前章节提取记忆', async () => {
     mount(); const project = store.stateRef.current.projects[0], chapter = project.chapters[0];
     let complete!: () => void;
     vi.mocked(saveWorkspace).mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
-    const saving = store.saveChapter(project.id, chapter.id);
+    const publishing = store.publishChapter(project.id, chapter.id);
     expect(store.stateRef.current.jobs).toEqual([]);
-    complete(); await saving;
+    complete(); await publishing;
     expect(store.stateRef.current.jobs).toHaveLength(1);
     expect(store.stateRef.current.jobs[0]).toMatchObject({ kind: 'memory', projectId: project.id, status: 'queued' });
     expect(store.stateRef.current.jobs[0].steps.map(step => [step.chapterId, step.baseContent])).toEqual([[chapter.id, chapter.content]]);
   });
-  it('保存失败时不创建记忆任务，并显示失败状态', async () => {
+  it('发布失败时不创建记忆任务，并显示失败状态', async () => {
     mount(); const project = store.stateRef.current.projects[0];
     vi.mocked(saveWorkspace).mockRejectedValueOnce(new Error('磁盘写入失败'));
-    await store.saveChapter(project.id, project.chapters[0].id);
+    await store.publishChapter(project.id, project.chapters[0].id);
     expect(store.stateRef.current.jobs).toEqual([]);
     expect(harness.updates).toContain('保存失败'); expect(harness.updates).toContain('保存失败：磁盘写入失败');
   });
-  it('保存期间继续编辑的正文不被当作本次已确认内容提取', async () => {
+  it('发布保存期间继续编辑的正文不被当作本次已确认内容提取', async () => {
     mount(); const project = store.stateRef.current.projects[0];
     let complete!: () => void;
     vi.mocked(saveWorkspace).mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
-    const saving = store.saveChapter(project.id, project.chapters[0].id);
+    const publishing = store.publishChapter(project.id, project.chapters[0].id);
     store.update(state => { state.projects[0].chapters[0].content += '继续编辑。'; });
-    complete(); await saving;
+    complete(); await publishing;
     expect(store.stateRef.current.jobs).toEqual([]);
-    await store.saveChapter(project.id, project.chapters[0].id);
+    await store.publishChapter(project.id, project.chapters[0].id);
     expect(store.stateRef.current.jobs[0].steps[0].baseContent).toContain('继续编辑。');
   });
-  it('快速重复保存和已排队的相同正文只产生一个提取任务', async () => {
+  it('快速重复发布和已排队的相同正文只产生一个提取任务', async () => {
     mount(); const project = store.stateRef.current.projects[0], chapter = project.chapters[0];
-    await Promise.all([store.saveChapter(project.id, chapter.id), store.saveChapter(project.id, chapter.id)]);
+    await Promise.all([store.publishChapter(project.id, chapter.id), store.publishChapter(project.id, chapter.id)]);
     expect(saveWorkspace).toHaveBeenCalledTimes(1); expect(store.stateRef.current.jobs).toHaveLength(1);
-    await store.saveChapter(project.id, chapter.id);
+    await store.publishChapter(project.id, chapter.id);
     expect(store.stateRef.current.jobs).toHaveLength(1);
   });
-  it.each(['failed', 'paused'] as const)('再次保存可重新提取此前%s的记忆', async status => {
+  it.each(['failed', 'paused'] as const)('再次发布可重新提取此前%s的记忆', async status => {
     mount(); const project = store.stateRef.current.projects[0], chapter = project.chapters[0];
     const job = createJob(project, 'memory', null, chapter.id, ''); job.status = status;
     store.update(state => { state.jobs.push(job); });
-    await store.saveChapter(project.id, chapter.id);
+    await store.publishChapter(project.id, chapter.id);
     expect(store.stateRef.current.jobs).toHaveLength(2); expect(store.stateRef.current.jobs[0].status).toBe('queued');
   });
-  it.each(['empty', 'current', 'writing'] as const)('%s章节只保存而不重复提取记忆', async condition => {
+  it.each(['empty', 'current'] as const)('%s章节只保存而不重复提取记忆', async condition => {
     mount(); const project = store.stateRef.current.projects[0], chapter = project.chapters[0];
     if (condition === 'empty') chapter.content = '  ';
     if (condition === 'current') chapter.memoryHash = contentHash(chapter.content);
-    if (condition === 'writing') { const job = createJob(project, 'draft', null, chapter.id, ''); job.status = 'running'; store.stateRef.current.jobs.push(job); }
-    await store.saveChapter(project.id, chapter.id);
+    await store.publishChapter(project.id, chapter.id);
     expect(saveWorkspace).toHaveBeenCalled(); expect(store.stateRef.current.jobs.some(job => job.kind === 'memory')).toBe(false);
   });
   it('未设置 AI 时正文仍保存成功，提示记忆提取未启动', async () => {
     mount(); store.stateRef.current.providers = []; const project = store.stateRef.current.projects[0];
-    await store.saveChapter(project.id, project.chapters[0].id);
+    await store.publishChapter(project.id, project.chapters[0].id);
     expect(saveWorkspace).toHaveBeenCalled(); expect(store.stateRef.current.jobs).toEqual([]);
     expect(harness.updates).toContain('已保存'); expect(harness.updates.some(update => typeof update === 'string' && update.startsWith('正文已保存，记忆提取失败：'))).toBe(true);
   });

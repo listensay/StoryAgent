@@ -76,28 +76,165 @@ export function mergeSkills(current: Skill[], incoming: Skill[]): Skill[] {
   }
   return result;
 }
-export async function githubSkills(url: string): Promise<Skill[]> {
+export type SkillInstallSpec = { command: string; url: string; skills: string[] };
+export type SkillInstallResult =
+  | { upToDate: true; commit: string }
+  | { upToDate: false; commit: string; skills: Skill[] };
+
+function tokenizeCommand(input: string): string[] {
+  const tokens: string[] = [];
+  let current = '', quote: '"' | "'" | '' = '';
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (quote) {
+      if (ch === quote) quote = '';
+      else current += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (/\s/.test(ch)) {
+      if (current) { tokens.push(current); current = ''; }
+    } else {
+      current += ch;
+    }
+  }
+  if (quote) throw new Error('安装命令引号未闭合');
+  if (current) tokens.push(current);
+  return tokens;
+}
+
+function normalizeGitHubSource(raw: string): { url: string; skill?: string } {
+  const trimmed = raw.trim();
+  if (/^https?:\/\/github\.com\//i.test(trimmed)) {
+    const parsed = new URL(trimmed.replace(/^http:\/\//i, 'https://'));
+    parsed.search = ''; parsed.hash = '';
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    if (segments.length < 2 || (segments[2] && segments[2] !== 'tree')) throw new Error('GitHub 地址无效');
+    segments[1] = segments[1].replace(/\.git$/i, '');
+    return { url: `https://github.com/${segments.join('/')}` };
+  }
+  if (/^github:/i.test(trimmed)) {
+    const spec = trimmed.slice('github:'.length);
+    const [repoPath, ref] = spec.split('#');
+    const segments = repoPath.split('/').filter(Boolean);
+    if (segments.length < 2) throw new Error('GitHub 地址无效');
+    const owner = segments[0], repo = segments[1].replace(/\.git$/i, '');
+    const subdir = segments.slice(2).join('/');
+    return { url: `https://github.com/${owner}/${repo}${ref ? `/tree/${ref}${subdir ? '/' + subdir : ''}` : ''}` };
+  }
+  const shorthand = trimmed.match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:@([A-Za-z0-9_.-]+))?$/);
+  if (shorthand) {
+    const [, owner, repo, skill] = shorthand;
+    return { url: `https://github.com/${owner}/${repo.replace(/\.git$/i, '')}`, ...(skill ? { skill } : {}) };
+  }
+  throw new Error('仅支持 GitHub 仓库或子目录来源');
+}
+
+export function parseSkillInstallCommand(raw: string): SkillInstallSpec {
+  const command = raw.trim();
+  if (!command) throw new Error('请输入安装命令');
+  const tokens = tokenizeCommand(command);
+  let index = 0;
+  const runner = tokens[index];
+  if (runner === 'npx' || runner === 'bunx') {
+    index++;
+    while (index < tokens.length && tokens[index].startsWith('-')) {
+      const flag = tokens[index++];
+      if (['-p', '--package', '-c', '--call'].includes(flag)) index++;
+    }
+  } else if (runner === 'pnpm' && tokens[index + 1] === 'dlx') {
+    index += 2;
+    while (index < tokens.length && tokens[index].startsWith('-')) {
+      const flag = tokens[index++];
+      if (flag === '--package') index++;
+    }
+  } else if (runner === 'npm' && tokens[index + 1] === 'exec') {
+    index += 2;
+    while (index < tokens.length && tokens[index].startsWith('-')) {
+      if (tokens[index] === '--') { index++; break; }
+      const flag = tokens[index++];
+      if (['-p', '--package', '-c', '--call'].includes(flag)) index++;
+    }
+  }
+  const pkg = tokens[index] ?? '';
+  if (!/^skills(?:@[^\s]+)?$/.test(pkg)) throw new Error('请输入有效的技能安装命令');
+  index++;
+  if (tokens[index] !== 'add') throw new Error('安装命令需包含 add 子命令');
+  index++;
+  let sourceToken = '';
+  const skills: string[] = [];
+  for (; index < tokens.length; index++) {
+    const token = tokens[index];
+    if (token === '--skill' || token === '-s') {
+      const name = tokens[++index];
+      if (!name) throw new Error('缺少 --skill 参数值');
+      skills.push(name);
+    } else if (token.startsWith('--skill=')) {
+      const name = token.slice('--skill='.length);
+      if (!name) throw new Error('缺少 --skill 参数值');
+      skills.push(name);
+    } else if (token === '-a' || token === '--agent') {
+      index++;
+    } else if (token.startsWith('-')) {
+      continue;
+    } else if (!sourceToken) {
+      sourceToken = token;
+    }
+  }
+  if (!sourceToken) throw new Error('安装命令缺少技能来源');
+  const normalized = normalizeGitHubSource(sourceToken);
+  if (normalized.skill) skills.push(normalized.skill);
+  return { command, url: normalized.url, skills: [...new Set(skills.map(s => s.trim()).filter(Boolean))] };
+}
+
+function matchesSelectedSkill(skill: Skill, selected: string[]): boolean {
+  if (!selected.length) return true;
+  const name = skill.name.toLowerCase();
+  const dir = (skill.source.split('#')[1] ?? '').split('/').pop()?.toLowerCase() ?? '';
+  return selected.some(item => {
+    const target = item.toLowerCase();
+    return name === target || dir === target;
+  });
+}
+
+const githubHeaders = { Accept: 'application/vnd.github+json', 'User-Agent': 'StoryAgent' };
+
+async function resolveGitHubArchive(url: string): Promise<{ owner: string; repo: string; ref: string; subdir: string; sha: string; source: string }> {
   const parsed = new URL(url);
   if (parsed.hostname !== 'github.com') throw new Error('请输入 GitHub 仓库或子目录地址');
   const [owner, repoName, mode, ...segments] = parsed.pathname.split('/').filter(Boolean).map(decodeURIComponent);
   const repo = repoName?.replace(/\.git$/, '');
   if (!owner || !repo || (mode && mode !== 'tree')) throw new Error('GitHub 地址无效');
   const base = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
-  const headers = { Accept: 'application/vnd.github+json' };
   let ref = '', subdir = '', sha = '';
   if (mode === 'tree') {
     for (let i = segments.length; i >= 1; i--) {
       const candidate = segments.slice(0, i).join('/');
-      try { const commit = JSON.parse((await http({ url: base + '/commits/' + encodeURIComponent(candidate), headers })).text); ref = candidate; sha = commit.sha; subdir = segments.slice(i).join('/'); break; }
+      try { const commit = JSON.parse((await http({ url: base + '/commits/' + encodeURIComponent(candidate), headers: githubHeaders })).text); ref = candidate; sha = commit.sha; subdir = segments.slice(i).join('/'); break; }
       catch (error) { if (!String(error).includes('HTTP 404')) throw error; }
     }
     if (!ref) throw new Error('未找到仓库分支');
   } else {
-    const repository = JSON.parse((await http({ url: base, headers })).text); ref = repository.default_branch;
-    sha = JSON.parse((await http({ url: base + '/commits/' + encodeURIComponent(ref), headers })).text).sha;
+    const repository = JSON.parse((await http({ url: base, headers: githubHeaders })).text); ref = repository.default_branch;
+    sha = JSON.parse((await http({ url: base + '/commits/' + encodeURIComponent(ref), headers: githubHeaders })).text).sha;
   }
-  const response = await http({ url: `https://codeload.github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/zip/${encodeURIComponent(sha)}`, binary: true });
+  return { owner, repo, ref, subdir, sha, source: `https://github.com/${owner}/${repo}${subdir ? '/tree/' + ref + '/' + subdir : ''}` };
+}
+
+export async function installSkillsFromCommand(command: string, options?: { knownCommit?: string }): Promise<SkillInstallResult> {
+  const spec = parseSkillInstallCommand(command);
+  const resolved = await resolveGitHubArchive(spec.url);
+  if (options?.knownCommit && options.knownCommit === resolved.sha) {
+    return { upToDate: true, commit: resolved.sha };
+  }
+  const response = await http({ url: `https://codeload.github.com/${encodeURIComponent(resolved.owner)}/${encodeURIComponent(resolved.repo)}/zip/${encodeURIComponent(resolved.sha)}`, headers: { 'User-Agent': 'StoryAgent' }, binary: true });
   let files = expandFiles([{ name: 'skills.zip', bytes: response.bytes }]);
   files = files.map(f => ({ ...f, path: f.path.split('/').slice(1).join('/') }));
-  return parseSkills(files, `https://github.com/${owner}/${repo}${subdir ? '/tree/' + ref + '/' + subdir : ''}`, sha.slice(0, 12), subdir);
+  const parsed = parseSkills(files, resolved.source, resolved.sha.slice(0, 12), resolved.subdir);
+  const selected = parsed.filter(skill => matchesSelectedSkill(skill, spec.skills));
+  if (!selected.length) throw new Error(`未找到指定 Skill：${spec.skills.join('、')}`);
+  return {
+    upToDate: false,
+    commit: resolved.sha,
+    skills: selected.map(skill => ({ ...skill, installCommand: spec.command, installCommit: resolved.sha })),
+  };
 }

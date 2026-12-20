@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Skill } from './domain';
-import { createWritingSkillTools } from './writingSkillTools';
+import { createWritingSkillTools, inlineWritingSkills } from './writingSkillTools';
 
 function setup() {
   const files = Array.from({ length: 414 }, (_, i) => ({ path: `references/${i}.md`, content: `# ${i === 413 ? '老祖藏手机' : '远行'}\n\n适用情境：掩饰。\n\n### 示例\n秘密${i}` }));
@@ -54,5 +54,16 @@ describe('写作 Skill 只读工具', () => {
     page(0); expect(read).toHaveBeenCalledTimes(1);
     const second = page(first.nextOffset - 2);
     expect(read.mock.lastCall).toEqual(['book', { path: file.path, content: file.content.slice(0, second.nextOffset) }]);
+  });
+  it('CLI 模式优先内联作者选用的 Skill 并记录实际加载的入口文件', () => {
+    const autoSkill = { id: 'auto', name: '自动规则', files: [{ path: 'SKILL.md', content: '自动规则正文。' }] } as Skill;
+    const chosenSkill = { id: 'chosen', name: '去 AI 味', files: [{ path: 'SKILL.md', content: '避免空泛套话。' }] } as Skill;
+    const read = vi.fn();
+    const prompt = inlineWritingSkills([autoSkill, chosenSkill], ['chosen'], 2000, read);
+    expect(prompt.indexOf('去 AI 味')).toBeLessThan(prompt.indexOf('自动规则'));
+    expect(prompt).toContain('避免空泛套话。');
+    expect(prompt).toContain('自动规则正文。');
+    expect(read).toHaveBeenNthCalledWith(1, 'chosen', { path: 'SKILL.md', content: '避免空泛套话。' });
+    expect(read).toHaveBeenNthCalledWith(2, 'auto', { path: 'SKILL.md', content: '自动规则正文。' });
   });
 });

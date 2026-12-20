@@ -23,7 +23,7 @@ function paragraphs(text: string): Paragraph[] {
 }
 
 export function passageChanges(job: Job, step: JobStep): PassageChange[] {
-  const base = job.kind === 'continue' ? '' : job.kind === 'rewrite' && step.selection ? step.selection : step.baseContent;
+  const base = job.kind === 'continue' ? '' : job.kind === 'rewrite' && step.selection.trim() ? step.selection : step.baseContent;
   const a = paragraphs(base), b = paragraphs(step.output);
   // Anchor unchanged paragraphs first; pair replacements only within each changed run.
   const keys = (list: Paragraph[]) => list.map(p => JSON.stringify(p.body)).join('\n');

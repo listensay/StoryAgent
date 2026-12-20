@@ -70,6 +70,28 @@ describe('cliProvider', () => {
     expect(() => validateProvider(makeCliProvider({ cli: { preset: 'custom', command: '  ', args: '' } }))).toThrow('请填写 CLI 命令');
   });
 
+  it('passes prompt inline to agy --print and migrates legacy agy args', () => {
+    const agyProvider = makeCliProvider({
+      name: 'Antigravity CLI',
+      cli: defaultCliConfig('agy'),
+    });
+    expect(buildCliInvocation(agyProvider, makeConfig(agyProvider), '系统', '用户')).toEqual({
+      command: 'agy',
+      args: ['--model', 'sonnet', '--output-format', 'text', '--print=系统\n\n用户'],
+      stdin: undefined,
+    });
+
+    const legacyAgy = makeCliProvider({
+      name: 'Antigravity CLI',
+      cli: { preset: 'agy', command: 'agy', args: '--print --model {{model}} --output-format text' },
+    });
+    expect(buildCliInvocation(legacyAgy, makeConfig(legacyAgy), '系统', '用户')).toEqual({
+      command: 'agy',
+      args: ['--model', 'sonnet', '--output-format', 'text', '--print=系统\n\n用户'],
+      stdin: undefined,
+    });
+  });
+
   it('classifies permanent CLI errors without retrying auth or quota failures', () => {
     expect(isPermanentCliFailure('API Error: Unauthorized / 未登录')).toBe(true);
     expect(isPermanentCliFailure('insufficient_quota: credit balance is too low')).toBe(true);

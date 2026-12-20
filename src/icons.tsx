@@ -5,7 +5,7 @@ import {
   Notebook01Icon, PuzzleIcon, Settings02Icon, AiSparklesIcon, AnalyticsUpIcon,
   Copy01Icon, Clock01Icon, FloppyDiskIcon, Download01Icon, Upload01Icon,
   Delete02Icon, Globe02Icon, Github01Icon, FolderOpenIcon, RefreshIcon,
-  PlayIcon, PauseIcon, Tick02Icon, GitCompareIcon, Menu01Icon, ServerStack01Icon, EyeIcon, EyeOffIcon, TextFontIcon, MaximizeScreenIcon, MinimizeScreenIcon,
+  PlayIcon, PauseIcon, Tick02Icon, GitCompareIcon, Menu01Icon, ServerStack01Icon, EyeIcon, EyeOffIcon, TextFontIcon, MaximizeScreenIcon, MinimizeScreenIcon, CommandLineIcon,
 } from '@hugeicons/core-free-icons';
 
 type IconProps = Omit<HugeiconsIconProps, 'icon'>;
@@ -57,3 +57,4 @@ export const Eye = icon(EyeIcon);
 export const EyeOff = icon(EyeOffIcon);
 export const MaximizeScreen = icon(MaximizeScreenIcon);
 export const MinimizeScreen = icon(MinimizeScreenIcon);
+export const Terminal = icon(CommandLineIcon);

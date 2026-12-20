@@ -7,6 +7,37 @@ export const skillEntry = (skill: Skill) => skill.files.find(isSkillEntry);
 const isSkillReference = (file: File) => !isSkillEntry(file) && /\.(md|txt|json|ya?ml|toml|csv)$/i.test(file.path);
 const fail = (message: string) => JSON.stringify({ error: message });
 
+export function inlineWritingSkills(
+  skills: Skill[],
+  requiredIds: string[],
+  budget: number,
+  onRead: (id: string, file: File) => void,
+): string {
+  if (!skills.length || budget <= 0) return '';
+  const required = new Set(requiredIds);
+  const ordered = [
+    ...skills.filter(skill => required.has(skill.id)),
+    ...skills.filter(skill => !required.has(skill.id)),
+  ];
+  let room = budget;
+  const blocks: string[] = [];
+  for (const skill of ordered) {
+    const entry = skillEntry(skill);
+    if (!entry?.content.trim()) continue;
+    const label = required.has(skill.id) ? '作者选用' : '自动启用';
+    const header = `\n### Skill：${skill.name}（${label} · ${entry.path}）\n`;
+    if (header.length >= room) continue;
+    const maxContent = room - header.length;
+    const content = entry.content.length <= maxContent ? entry.content : entry.content.slice(0, maxContent);
+    if (content.length < 100 && entry.content.length >= 100) continue;
+    blocks.push(`${header}${content}`);
+    room -= header.length + content.length;
+    onRead(skill.id, { path: entry.path, content });
+  }
+  if (!blocks.length) return '';
+  return `\n已加载的 Skill 规则（直接按以下内容执行）：\n${blocks.join('\n')}`;
+}
+
 // Virtual files only: exact matches against the selected Skill snapshot. No host
 // filesystem, path resolution, scripts, external URLs, or other workspace data.
 export function createWritingSkillTools(skills: Skill[], onRead: (id: string, file: File) => void, requiredIds: string[] = []): WritingTools {

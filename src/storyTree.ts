@@ -12,6 +12,13 @@ export const storyNodeNames: Record<StoryNodeKind, string> = {
 
 export const MAX_STORY_TREE_DEPTH = 6;
 
+export const storyTreeRules = `故事总纲（outline）按故事树 Markdown 层级编写，供故事树编辑器直接解析展示：
+- 使用 1–${MAX_STORY_TREE_DEPTH} 级 Markdown 标题（# 至 ######），标题格式固定为“# [类型] 节点标题”，使用半角方括号且不加粗标题。
+- 节点类型仅限 6 种：${storyNodeKinds.map(kind => `[${storyNodeNames[kind]}]`).join('、')}。
+- 顶层以“# [终局] 核心终局目标”作为根节点，其下按主线推进拆分为“## [阶段] 阶段名”，再按因果展开“### [事件]”、“### [转折]”、“#### [支线]”、“### [结果]”等子节点。
+- 节点标题简短明确，正文紧跟对应标题下方，写清核心冲突、因果变化、伏笔或结果；不要在节点正文内使用其他 Markdown 标题，不要把人物档案模板或纯分卷清单写入故事总纲。
+- 必须完整呈现主线推进、关键转折、高潮与结局。`;
+
 export type StoryTreeNode = {
   id: string;
   kind: StoryNodeKind;
@@ -24,9 +31,23 @@ const kindByLabel = new Map<string, StoryNodeKind>(
   storyNodeKinds.map(kind => [storyNodeNames[kind], kind]),
 );
 
-const headingPattern = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
-const taggedTitlePattern = /^\[([^\]]+)\]\s*(.*)$/;
+const headingPattern = /^\s{0,3}(#{1,6})(?:\s+|(?=[【［\[]))(.*?)\s*#*\s*$/;
+const taggedTitlePattern = /^(?:\*\*|__)?[\[【［]\s*([^\]】］]+?)\s*[\]】］](?:\*\*|__)?\s*(?:[：:]\s*)?(.*)$/;
 const fencePattern = /^\s*(```|~~~)/;
+
+function unwrapBold(value: string): string {
+  const trimmed = value.trim();
+  if (
+    trimmed.length > 4
+    && (
+      (trimmed.startsWith('**') && trimmed.endsWith('**') && !trimmed.slice(2, -2).includes('**'))
+      || (trimmed.startsWith('__') && trimmed.endsWith('__') && !trimmed.slice(2, -2).includes('__'))
+    )
+  ) {
+    return trimmed.slice(2, -2).trim();
+  }
+  return trimmed;
+}
 
 function defaultKindForDepth(depth: number): StoryNodeKind {
   if (depth === 0) return 'goal';
@@ -46,13 +67,16 @@ export function defaultChildKind(parentKind: StoryNodeKind): StoryNodeKind {
 }
 
 function parseHeadingTitle(rawTitle: string): { kind?: StoryNodeKind; title: string } {
-  const trimmed = rawTitle.trim();
-  const tagged = trimmed.match(taggedTitlePattern);
+  const unwrapped = unwrapBold(rawTitle);
+  const tagged = unwrapped.match(taggedTitlePattern);
   if (tagged) {
     const kind = kindByLabel.get(tagged[1].trim());
-    if (kind) return { kind, title: tagged[2].trim() };
+    if (kind) {
+      const title = unwrapBold(tagged[2]);
+      return { kind, title: title || storyNodeNames[kind] };
+    }
   }
-  return { title: trimmed };
+  return { title: unwrapped };
 }
 
 function finalizeTree(nodes: StoryTreeNode[], taggedIds: ReadonlySet<string>, depth = 0, prefix = ''): StoryTreeNode[] {

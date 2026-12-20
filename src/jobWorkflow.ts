@@ -11,12 +11,51 @@ import { storeMemory } from './memory';
 export { contentHash } from './memoryData';
 export function needsMemory(state: Workspace, project: Project, chapter: Project['chapters'][number]) {
   return !!chapter.content.trim() && chapter.memoryHash !== contentHash(chapter.content) && !state.jobs.some(j => j.projectId === project.id && (
-    (j.kind === 'memory' && ['queued', 'running', 'ready'].includes(j.status) && j.steps.some(p => p.chapterId === chapter.id && p.baseContent === chapter.content)) ||
-    (['draft', 'continue', 'rewrite'].includes(j.kind) && ['queued', 'running'].includes(j.status) && j.steps.some(p => p.chapterId === chapter.id))
+    j.kind === 'memory' && ['queued', 'running', 'ready'].includes(j.status) && j.steps.some(p => p.chapterId === chapter.id && p.baseContent === chapter.content)
   ));
 }
 
-export const parseJSON = (text: string) => JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, ''));
+function repairJSON(text: string): string {
+  let repaired = '', quoted = false, escaped = false;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (quoted) {
+      if (!escaped && char === '"') quoted = false;
+      if (!escaped && char.charCodeAt(0) < 32) repaired += JSON.stringify(char).slice(1, -1);
+      else repaired += char;
+      escaped = !escaped && char === '\\';
+    } else {
+      if (char === '"') quoted = true;
+      if (char !== ',' || !/^\s*[}\]]/.test(text.slice(i + 1))) repaired += char;
+    }
+  }
+  return repaired;
+}
+
+function tryParseJSON(text: string): { ok: true; value: unknown } | { ok: false } {
+  try { return { ok: true, value: JSON.parse(text) }; } catch { /* Only repair lossless JSON formatting errors. */ }
+  try { return { ok: true, value: JSON.parse(repairJSON(text)) }; } catch { return { ok: false }; }
+}
+
+export function parseJSON(text: string) {
+  const trimmed = text.trim();
+  const stripped = trimmed.replace(/^```(?:json)?\s*|\s*```$/gi, '').trim();
+  const direct = tryParseJSON(stripped);
+  if (direct.ok) return direct.value;
+
+  for (const match of trimmed.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)) {
+    const candidate = tryParseJSON(match[1].trim());
+    if (candidate.ok) return candidate.value;
+  }
+
+  const start = trimmed.indexOf('{'), end = trimmed.lastIndexOf('}');
+  if (start >= 0 && end > start) {
+    const candidate = tryParseJSON(trimmed.slice(start, end + 1));
+    if (candidate.ok) return candidate.value;
+  }
+
+  return JSON.parse(stripped);
+}
 export const parseMemory = (text: string) => memoryResultSchema.parse(parseJSON(text));
 const preparationSchema = z.object({ theme: z.string(), synopsis: z.string(), outline: z.string(), notes: z.array(z.object({ kind: z.enum(['character', 'relation', 'world']), title: z.string(), body: z.string(), source: z.string().optional(), target: z.string().optional() })) });
 export const parsePreparation = (text: string) => preparationSchema.parse(parseJSON(text));
@@ -36,7 +75,6 @@ export function prepareWriting(job: Job) {
     ...(job.kind === 'draft' && !step.basePlan.trim() ? [{ ...step, id: uid(), title: `${step.title} · 细纲`, stage: 'plan', intermediate: true }] : []),
     { ...step, stage: job.kind },
     { ...step, id: uid(), title: `${step.title} · 摘要`, stage: 'summary', intermediate: true },
-    { ...step, id: uid(), title: `${step.title} · 记忆`, stage: 'memory', intermediate: true },
   ]);
 }
 export function writingStep(job: Job, step: JobStep): JobStep {
@@ -77,15 +115,11 @@ export function acceptWriting(state: Workspace, job: Job, step: JobStep) {
   const related = job.steps.filter(s => s.chapterId === chapter.id);
   const plan = related.find(s => s.stage === 'plan');
   const summary = related.find(s => s.stage === 'summary');
-  const memory = related.find(s => s.stage === 'memory');
-  if (step.stage && (!summary || !memory || [summary, memory].some(s => s.status !== 'ready'))) throw new Error('摘要与记忆尚未完成');
+  if (step.stage && (!summary || summary.status !== 'ready')) throw new Error('摘要尚未完成');
   if ((plan || job.kind === 'draft') && chapter.plan !== step.basePlan) throw new Error('细纲已更新，请重新生成或手动合并');
   const updated = acceptedChapter(chapter, job, step);
   if (plan) updated.plan = plan.output;
   if (summary) updated.summary = summary.output;
-  if (memory) {
-    storeMemory(project, updated, parseMemory(memory.output));
-  }
   project.chapters = project.chapters.map(c => c.id === chapter.id ? updated : c);
   related.forEach(s => { s.status = 'accepted'; });
 }

@@ -5,7 +5,7 @@ export const manualSource = '手动创建';
 export type ManualSkillDraft = { name: string; description: string; version: string; rules: string; tasks: TaskKind[]; enabled: boolean };
 export const newManualDraft = (): ManualSkillDraft => ({ name: '', description: '', version: '1.0', rules: '', tasks: ['draft', 'continue', 'rewrite'], enabled: false });
 export function skillSourceLabel(skill: Skill) {
-  return skill.originReferenceId ? '小说提炼' : skill.builtin ? '内置' : skill.source === manualSource || skill.source === '修稿提炼' ? skill.source : skill.source.startsWith('https://github.com/') ? 'GitHub' : '文件导入';
+  return skill.originReferenceId ? '小说提炼' : skill.builtin ? '内置' : skill.source === manualSource || skill.source === '修稿提炼' ? skill.source : skill.installCommand ? '命令安装' : skill.source.startsWith('https://github.com/') ? 'GitHub' : '文件导入';
 }
 const normalized = (name: string) => name.trim().normalize('NFKC').toLowerCase();
 export function validateManualSkill(draft: ManualSkillDraft, skills: Skill[], exceptId?: string) {

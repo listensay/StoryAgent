@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActionIcon, Box, Group, Stack, Text, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Box, Group, Stack, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileText, Plus, Trash2, X } from './icons';
 import { Badge, Button, Confirm, IconButton, Modal, ModalPresence, Paper, Select, TextInput, Textarea, Title } from './components';
 import {
@@ -24,16 +24,83 @@ import {
 import './StoryTreeEditor.css';
 
 const badgeStyles: Record<StoryNodeKind, { backgroundColor: string; color: string }> = {
-  goal: { backgroundColor: '#f8e1d2', color: '#a24000' },
-  stage: { backgroundColor: '#ffeed5', color: '#8a5200' },
-  event: { backgroundColor: 'rgba(0, 0, 0, 0.06)', color: '#454545' },
-  turn: { backgroundColor: '#ffeed5', color: '#7a4900' },
-  branch: { backgroundColor: '#efefef', color: '#525252' },
-  outcome: { backgroundColor: '#e6eee6', color: '#35523b' },
+  goal: { backgroundColor: '#fdf0e7', color: '#a83c00' },
+  stage: { backgroundColor: '#fdf3e1', color: '#8c5300' },
+  event: { backgroundColor: '#f2f2ef', color: '#4a4a46' },
+  turn: { backgroundColor: '#f9edf1', color: '#8c3450' },
+  branch: { backgroundColor: '#f2f3f5', color: '#565b66' },
+  outcome: { backgroundColor: '#e9f2eb', color: '#2e5d38' },
 };
 
 function KindBadge({ kind }: { kind: StoryNodeKind }) {
-  return <Badge styles={{ root: { ...badgeStyles[kind], flexShrink: 0 } }}>{storyNodeNames[kind]}</Badge>;
+  return (
+    <Badge
+      size="sm"
+      radius="sm"
+      styles={{
+        root: {
+          ...badgeStyles[kind],
+          height: 22,
+          paddingInline: 8,
+          fontSize: 12,
+          fontWeight: 500,
+          lineHeight: 1,
+          flexShrink: 0,
+        },
+      }}
+    >
+      {storyNodeNames[kind]}
+    </Badge>
+  );
+}
+
+function RowIconButton({
+  icon: Icon,
+  label,
+  disabled,
+  danger = false,
+  onClick,
+}: {
+  icon: typeof Plus;
+  label: string;
+  disabled?: boolean;
+  danger?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Tooltip label={label} openDelay={350}>
+      <ActionIcon
+        className="story-tree-icon-btn"
+        data-danger={danger ? 'true' : undefined}
+        size={26}
+        variant="subtle"
+        aria-label={label}
+        disabled={disabled}
+        onClick={onClick}
+      >
+        <Icon size={15} />
+      </ActionIcon>
+    </Tooltip>
+  );
+}
+
+function collectCollapsibleIds(nodes: StoryTreeNode[], minDepth = 0, depth = 0): string[] {
+  const ids: string[] = [];
+  for (const node of nodes) {
+    if (node.children.length > 0) {
+      if (depth >= minDepth) ids.push(node.id);
+      ids.push(...collectCollapsibleIds(node.children, minDepth, depth + 1));
+    }
+  }
+  return ids;
+}
+
+function countAllNodes(nodes: StoryTreeNode[]): number {
+  let total = 0;
+  for (const node of nodes) {
+    total += 1 + countAllNodes(node.children);
+  }
+  return total;
 }
 
 type OutlineListProps = {
@@ -56,63 +123,220 @@ function StoryOutlineList({ roots, collapsedIds, selectedId, onSelect, onToggleC
     const canAddChild = depth < MAX_STORY_TREE_DEPTH - 1;
     const onPath = pathIds.has(node.id);
     const bodyPreview = node.body.replace(/\s+/g, ' ').trim();
+    const isRoot = depth === 0;
     const row = (
       <div
         className="story-tree-outline-row"
+        data-depth={depth}
         data-selected={selectedId === node.id ? 'true' : 'false'}
       >
-        {hasChildren ? (
-          <ActionIcon
-            size={28}
-            variant="subtle"
-            color="gray"
-            aria-label={collapsed ? `展开${node.title}` : `折叠${node.title}`}
-            onClick={() => onToggleCollapse(node.id)}
-          >
-            {collapsed ? <ChevronRight size={17} /> : <ChevronDown size={17} />}
-          </ActionIcon>
-        ) : (
-          <Box w={28} style={{ flexShrink: 0 }} />
-        )}
-        <KindBadge kind={node.kind} />
-        <UnstyledButton className="story-tree-outline-main" onClick={() => onSelect(node.id)} aria-label={`编辑${storyNodeNames[node.kind]}${node.title}`}>
-          <Group gap="sm" wrap="nowrap" miw={0}>
-            <Text size={depth === 0 ? 'md' : 'sm'} fw={depth <= 1 ? 500 : 400} truncate style={{ flexShrink: 0, maxWidth: '100%' }}>
+        <div className="story-tree-chevron">
+          {hasChildren && (
+            <ActionIcon
+              className="story-tree-icon-btn"
+              size={26}
+              variant="subtle"
+              aria-label={collapsed ? `展开${node.title}` : `折叠${node.title}`}
+              onClick={() => onToggleCollapse(node.id)}
+            >
+              {collapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
+            </ActionIcon>
+          )}
+        </div>
+
+        <UnstyledButton
+          className="story-tree-outline-main"
+          onClick={() => onSelect(node.id)}
+          aria-label={`编辑${storyNodeNames[node.kind]}${node.title}`}
+        >
+          <div className="story-tree-outline-head">
+            <KindBadge kind={node.kind} />
+            <Text
+              size={isRoot ? 'md' : 'sm'}
+              fw={isRoot ? 600 : depth === 1 ? 500 : 400}
+              c={isRoot ? 'dark.8' : 'dark.7'}
+              truncate
+              style={{ flex: 1, minWidth: 0 }}
+            >
               {node.title}
             </Text>
-            {bodyPreview && (
-              <Text size="sm" c="dimmed" truncate style={{ flex: 1, minWidth: 0 }}>
-                {bodyPreview}
-              </Text>
-            )}
-            {collapsed && hasChildren && (
-              <Badge styles={{ root: { backgroundColor: 'rgba(0, 0, 0, 0.05)', color: '#595959', flexShrink: 0 } }}>
-                {countDescendants(node)} 项
-              </Badge>
-            )}
-          </Group>
+          </div>
+          {bodyPreview && (
+            <Text
+              className="story-tree-outline-preview"
+              size="xs"
+              c="dimmed"
+              truncate
+            >
+              {bodyPreview}
+            </Text>
+          )}
         </UnstyledButton>
-        <Group gap={2} wrap="nowrap" style={{ flexShrink: 0 }}>
-          {canAddChild && <IconButton icon={Plus} label={`为${node.title}添加子节点`} onClick={() => onAddChild(node.id)} />}
-          <IconButton icon={ArrowUp} label={`上移${node.title}`} disabled={index === 0} onClick={() => onMove(node.id, -1)} />
-          <IconButton icon={ArrowDown} label={`下移${node.title}`} disabled={index === nodes.length - 1} onClick={() => onMove(node.id, 1)} />
-          <IconButton icon={Trash2} label={`删除${node.title}`} onClick={() => onRequestRemove(node)} />
-        </Group>
+
+        {collapsed && hasChildren && (
+          <div className="story-tree-outline-trailing">
+            <span className="story-tree-outline-count">{countDescendants(node)} 项</span>
+          </div>
+        )}
+
+        <div className="story-tree-outline-actions">
+          {canAddChild && (
+            <RowIconButton icon={Plus} label={`为${node.title}添加子节点`} onClick={() => onAddChild(node.id)} />
+          )}
+          <RowIconButton icon={ArrowUp} label={`上移${node.title}`} disabled={index === 0} onClick={() => onMove(node.id, -1)} />
+          <RowIconButton icon={ArrowDown} label={`下移${node.title}`} disabled={index === nodes.length - 1} onClick={() => onMove(node.id, 1)} />
+          <RowIconButton icon={Trash2} label={`删除${node.title}`} danger onClick={() => onRequestRemove(node)} />
+        </div>
       </div>
     );
 
-    if (!hasChildren || collapsed) return <Box key={node.id}>{row}</Box>;
+    if (!hasChildren || collapsed) {
+      return (
+        <Box key={node.id} className="story-tree-outline-group" data-depth={depth}>
+          {row}
+        </Box>
+      );
+    }
+
     return (
-      <Box key={node.id}>
+      <Box key={node.id} className="story-tree-outline-group" data-depth={depth}>
         {row}
-        <Box className="story-tree-outline-guide" data-on-path={onPath ? 'true' : 'false'} pl={24}>
+        <Box className="story-tree-outline-guide" data-on-path={onPath ? 'true' : 'false'}>
           {renderNodes(node.children, depth + 1)}
         </Box>
       </Box>
     );
   });
 
-  return <Stack gap={2} className="story-tree-outline">{renderNodes(roots, 0)}</Stack>;
+  return <div className="story-tree-outline">{renderNodes(roots, 0)}</div>;
+}
+
+export function StoryTreePreview({ outline }: { outline: string }) {
+  const roots = useMemo(() => parseStoryTree(outline), [outline]);
+  const totalNodes = useMemo(() => countAllNodes(roots), [roots]);
+  const collapsibleIds = useMemo(() => collectCollapsibleIds(roots), [roots]);
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(
+    () => new Set(collectCollapsibleIds(parseStoryTree(outline), 1)),
+  );
+  const [expandedBodyId, setExpandedBodyId] = useState<string>();
+
+  const handleToggleCollapse = useCallback((id: string) => {
+    setCollapsedIds(previous => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  if (!roots.length) {
+    return (
+      <Stack align="center" justify="center" mih={120}>
+        <Text size="sm" c="dimmed">暂无总纲</Text>
+      </Stack>
+    );
+  }
+
+  const renderNodes = (nodes: StoryTreeNode[], depth: number) => nodes.map(node => {
+    const collapsed = collapsedIds.has(node.id);
+    const hasChildren = node.children.length > 0;
+    const bodyText = node.body.replace(/\s+/g, ' ').trim();
+    const isBodyExpanded = expandedBodyId === node.id;
+    const isRoot = depth === 0;
+    const row = (
+      <div
+        className="story-tree-outline-row"
+        data-depth={depth}
+        data-selected={isBodyExpanded ? 'true' : 'false'}
+      >
+        <div className="story-tree-chevron">
+          {hasChildren && (
+            <ActionIcon
+              className="story-tree-icon-btn"
+              size={26}
+              variant="subtle"
+              aria-label={collapsed ? `展开${node.title}` : `折叠${node.title}`}
+              onClick={() => handleToggleCollapse(node.id)}
+            >
+              {collapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
+            </ActionIcon>
+          )}
+        </div>
+        <UnstyledButton
+          className="story-tree-outline-main"
+          onClick={() => {
+            if (hasChildren) {
+              const willExpand = collapsedIds.has(node.id);
+              handleToggleCollapse(node.id);
+              setExpandedBodyId(willExpand ? node.id : undefined);
+            } else if (bodyText) {
+              setExpandedBodyId(previous => (previous === node.id ? undefined : node.id));
+            }
+          }}
+        >
+          <div className="story-tree-outline-head">
+            <KindBadge kind={node.kind} />
+            <Text
+              size={isRoot ? 'md' : 'sm'}
+              fw={isRoot ? 600 : depth === 1 ? 500 : 400}
+              c={isRoot ? 'dark.8' : 'dark.7'}
+              truncate={!isBodyExpanded}
+              style={{ flex: 1, minWidth: 0 }}
+            >
+              {node.title}
+            </Text>
+          </div>
+          {bodyText && (
+            <Text
+              className="story-tree-outline-preview"
+              size="xs"
+              c="dimmed"
+              truncate={!isBodyExpanded}
+              style={isBodyExpanded ? { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } : undefined}
+            >
+              {isBodyExpanded ? node.body.trim() : bodyText}
+            </Text>
+          )}
+        </UnstyledButton>
+        {collapsed && hasChildren && (
+          <div className="story-tree-outline-trailing">
+            <span className="story-tree-outline-count">{countDescendants(node)} 项</span>
+          </div>
+        )}
+      </div>
+    );
+
+    if (!hasChildren || collapsed) {
+      return (
+        <Box key={node.id} className="story-tree-outline-group" data-depth={depth}>
+          {row}
+        </Box>
+      );
+    }
+
+    return (
+      <Box key={node.id} className="story-tree-outline-group" data-depth={depth}>
+        {row}
+        <Box className="story-tree-outline-guide" data-on-path="false">
+          {renderNodes(node.children, depth + 1)}
+        </Box>
+      </Box>
+    );
+  });
+
+  return (
+    <Stack gap="sm" className="story-tree-preview">
+      <div className="story-tree-toolbar">
+        <Text size="xs" c="dimmed">{totalNodes} 个节点</Text>
+        {collapsibleIds.length > 0 && (
+          collapsedIds.size > 0
+            ? <Button onClick={() => setCollapsedIds(new Set())}>展开全部</Button>
+            : <Button onClick={() => setCollapsedIds(new Set(collapsibleIds))}>折叠全部</Button>
+        )}
+      </div>
+      <div className="story-tree-outline">{renderNodes(roots, 0)}</div>
+    </Stack>
+  );
 }
 
 type InspectorProps = {
@@ -167,15 +391,16 @@ function StoryNodeInspector({ node, depth, position, focusTitle, onTitleFocused,
   const canMoveDown = !!position && position.index < position.total - 1;
 
   return (
-    <Paper component="aside" className="story-tree-inspector" p="lg" aria-label="节点详情">
-      <Stack gap="md">
-        <Group justify="space-between" wrap="nowrap">
-          <Group gap="sm" wrap="nowrap">
-            <Title order={3}>节点详情</Title>
-            <KindBadge kind={node.kind} />
-          </Group>
-          <IconButton icon={X} label="关闭详情" onClick={onClose} />
+    <Paper component="aside" className="story-tree-inspector" p={0} aria-label="节点详情">
+      <div className="story-tree-inspector-header">
+        <Group gap="sm" wrap="nowrap">
+          <Title order={3}>节点详情</Title>
+          <KindBadge kind={node.kind} />
         </Group>
+        <IconButton icon={X} label="关闭详情" onClick={onClose} />
+      </div>
+
+      <Stack gap="md" className="story-tree-inspector-body">
         <Select
           label="类型"
           value={node.kind}
@@ -194,33 +419,38 @@ function StoryNodeInspector({ node, depth, position, focusTitle, onTitleFocused,
           label="内容"
           placeholder="核心冲突、变化或结果"
           autosize
-          minRows={5}
+          minRows={6}
           maxRows={14}
           value={node.body}
           onChange={event => onUpdate({ body: event.currentTarget.value })}
         />
-        <Group gap="sm">
-          <Button icon={Plus} disabled={!canAddChild} onClick={onAddChild}>添加子节点</Button>
-          <IconButton icon={ArrowUp} label="上移节点" disabled={!canMoveUp} onClick={() => onMove(-1)} />
-          <IconButton icon={ArrowDown} label="下移节点" disabled={!canMoveDown} onClick={() => onMove(1)} />
-        </Group>
-        <Group justify="flex-end" pt="xs" style={{ borderTop: '1px solid var(--mantine-color-gray-2)' }}>
-          <Button danger icon={Trash2} onClick={onRemove}>删除节点</Button>
-        </Group>
       </Stack>
+
+      <div className="story-tree-inspector-footer">
+        <Button icon={Plus} disabled={!canAddChild} onClick={onAddChild}>添加子节点</Button>
+        <RowIconButton icon={ArrowUp} label="上移节点" disabled={!canMoveUp} onClick={() => onMove(-1)} />
+        <RowIconButton icon={ArrowDown} label="下移节点" disabled={!canMoveDown} onClick={() => onMove(1)} />
+        <Box style={{ marginLeft: 'auto' }}>
+          <RowIconButton icon={Trash2} label="删除节点" danger onClick={onRemove} />
+        </Box>
+      </div>
     </Paper>
   );
 }
 
 export function StoryTreeEditor({ outline, onChange }: { outline: string; onChange: (outline: string) => void }) {
-  const [selectedId, setSelectedId] = useState<string>();
-  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
+  const [selectedId, setSelectedId] = useState<string | undefined>(() => parseStoryTree(outline)[0]?.id);
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(
+    () => new Set(collectCollapsibleIds(parseStoryTree(outline), 1)),
+  );
   const [focusTitleId, setFocusTitleId] = useState<string>();
   const [removeTarget, setRemoveTarget] = useState<StoryTreeNode>();
   const [rawOpen, setRawOpen] = useState(false);
   const [rawText, setRawText] = useState('');
 
   const roots = useMemo(() => parseStoryTree(outline), [outline]);
+  const totalNodes = useMemo(() => countAllNodes(roots), [roots]);
+  const collapsibleIds = useMemo(() => collectCollapsibleIds(roots), [roots]);
   const selectedNode = useMemo(() => findStoryNode(roots, selectedId), [roots, selectedId]);
   const selectedDepth = useMemo(() => storyNodeDepth(roots, selectedId), [roots, selectedId]);
   const selectedPos = useMemo(() => (selectedId ? siblingPosition(roots, selectedId) : undefined), [roots, selectedId]);
@@ -241,6 +471,10 @@ export function StoryTreeEditor({ outline, onChange }: { outline: string; onChan
   const handleExpandAll = useCallback(() => {
     setCollapsedIds(new Set());
   }, []);
+
+  const handleCollapseAll = useCallback(() => {
+    setCollapsedIds(new Set(collapsibleIds));
+  }, [collapsibleIds]);
 
   const handleAddRoot = useCallback(() => {
     const result = addStoryNode(roots, undefined, { kind: 'goal', title: '新终局目标' });
@@ -302,9 +536,10 @@ export function StoryTreeEditor({ outline, onChange }: { outline: string; onChan
   };
 
   const saveRawEditor = () => {
+    const nextRoots = parseStoryTree(rawText);
     onChange(rawText);
-    setSelectedId(undefined);
-    setCollapsedIds(new Set());
+    setSelectedId(nextRoots[0]?.id);
+    setCollapsedIds(new Set(collectCollapsibleIds(nextRoots, 1)));
     setRawOpen(false);
   };
 
@@ -313,12 +548,22 @@ export function StoryTreeEditor({ outline, onChange }: { outline: string; onChan
   const removeDescendants = removeTarget ? countDescendants(removeTarget) : 0;
 
   return (
-    <Stack gap="lg" style={{ flex: 1 }}>
-      <Group justify="flex-end" gap="sm">
-        {collapsedIds.size > 0 && <Button onClick={handleExpandAll}>展开全部</Button>}
-        <Button icon={FileText} onClick={openRawEditor}>编辑文本</Button>
-        <Button primary icon={Plus} onClick={handleAddRoot}>添加终局</Button>
-      </Group>
+    <Stack gap="md" style={{ flex: 1 }}>
+      <div className="story-tree-toolbar">
+        <Group gap="sm" align="baseline">
+          <Title order={3}>总纲结构</Title>
+          {totalNodes > 0 && <Text size="xs" c="dimmed">{totalNodes} 个节点</Text>}
+        </Group>
+        <Group gap="sm">
+          {collapsibleIds.length > 0 && (
+            collapsedIds.size > 0
+              ? <Button onClick={handleExpandAll}>展开全部</Button>
+              : <Button onClick={handleCollapseAll}>折叠全部</Button>
+          )}
+          <Button icon={FileText} onClick={openRawEditor}>编辑文本</Button>
+          <Button primary icon={Plus} onClick={handleAddRoot}>添加终局</Button>
+        </Group>
+      </div>
 
       {!roots.length ? (
         <Stack align="center" justify="center" gap="md" mih={360} style={{ flex: 1 }}>
@@ -330,7 +575,7 @@ export function StoryTreeEditor({ outline, onChange }: { outline: string; onChan
         </Stack>
       ) : (
         <Box className="story-tree-workspace" data-inspector={selectedNode ? 'open' : 'closed'}>
-          <Paper component="section" className="surface" p="lg">
+          <Paper component="section" className="story-tree-surface" p="md">
             <StoryOutlineList
               roots={roots}
               collapsedIds={collapsedIds}

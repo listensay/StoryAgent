@@ -21,7 +21,7 @@ export const cliPresets: Record<CliPreset, { label: string; command: string; arg
   agy: {
     label: 'Antigravity CLI',
     command: 'agy',
-    args: '--print --model {{model}} --output-format text',
+    args: '--model {{model}} --output-format text --print={{prompt}}',
   },
   custom: {
     label: '自定义命令',
@@ -110,6 +110,17 @@ export function buildCliInvocation(
   const args = rawArgs.map(arg =>
     arg.replace(/\{\{(model|effort|system|prompt)\}\}/g, (_, key: string) => replacements[key] ?? ''),
   );
+
+  const isAgy = cli?.preset === 'agy' || /(?:^|[/\\])agy(?:\.exe)?$/i.test(command);
+  if (isAgy && !usesPrompt) {
+    const flagIndex = args.findIndex(arg => arg === '--print' || arg === '-p' || arg === '--prompt');
+    if (flagIndex !== -1) {
+      const flag = args.splice(flagIndex, 1)[0];
+      args.push(`${flag}=${promptForTemplate}`);
+      if (args.some(arg => arg.includes('\0'))) throw new Error('命令参数包含无效字符');
+      return { command, args, stdin: undefined };
+    }
+  }
 
   if (args.some(arg => arg.includes('\0'))) throw new Error('命令参数包含无效字符');
 

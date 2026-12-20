@@ -6,6 +6,38 @@ import { restoreDeleted } from './recycle';
 import { removeChapter, requireIdleChapters } from './chapterOperations';
 import { preparationFields } from './writingRequirements';
 
+export const DEFAULT_NOVEL_SESSION_ID = 'default';
+export const novelSessionIdOf = (job: Job) => job.novelChat?.sessionId || DEFAULT_NOVEL_SESSION_ID;
+export type NovelSession = { id: string; title: string; jobs: Job[]; updatedAt: string; active: boolean };
+export function groupNovelSessions(jobs: Job[], projectId: string): NovelSession[] {
+  const map = new Map<string, Job[]>();
+  for (const job of jobs) {
+    if (job.projectId !== projectId || !job.novelChat) continue;
+    const id = novelSessionIdOf(job);
+    const list = map.get(id);
+    if (list) list.push(job);
+    else map.set(id, [job]);
+  }
+  return [...map.entries()].map(([id, items]) => {
+    const ordered = [...items].reverse();
+    const first = ordered[0]?.instruction.replace(/\s+/g, ' ').trim();
+    return {
+      id,
+      title: first || '新会话',
+      jobs: ordered,
+      updatedAt: items[0].createdAt,
+      active: items.some(job => ['queued', 'running'].includes(job.status)),
+    };
+  });
+}
+export function removeNovelSession(state: Workspace, projectId: string, sessionId: string) {
+  const targets = state.jobs.filter(job => job.projectId === projectId && job.novelChat && novelSessionIdOf(job) === sessionId);
+  if (!targets.length) return;
+  if (targets.some(job => ['queued', 'running'].includes(job.status))) throw new Error('请先停止当前会话的回复');
+  const ids = new Set(targets.map(job => job.id));
+  state.jobs = state.jobs.filter(job => !ids.has(job.id));
+}
+
 export const editableNoteKinds = ['character', 'relation', 'world', 'volume', 'scene', 'branch'] as const;
 const text = z.string().trim().min(1);
 const projectPatch = z.object({ title: text.optional(), genre: text.optional(), form: z.enum(['long', 'short']).optional(), targetWords: z.number().int().positive().optional(), theme: text.optional(), synopsis: text.optional(), outline: text.optional() }).strict();
@@ -52,14 +84,62 @@ export function recoverNovelJobs(state: Workspace) {
   }
 }
 
-export function novelContext(state: Workspace, job: Job) {
+export function novelContext(state: Workspace, job: Job, budget?: number) {
   const project = state.projects.find(value => value.id === job.projectId);
   if (!project || !job.novelChat) throw new Error('小说已移除');
   const history = job.novelChat.previousJobIds.map(id => state.jobs.find(value => value.id === id && value.projectId === project.id && value.novelChat)).filter((value): value is Job => !!value);
   const latestProposal = [...history].reverse().find(value => value.status === 'ready');
-  return '\n当前小说：\n' + JSON.stringify({ ...editableContent(project), removableChapterIds: project.chapters.filter(chapter => canRemoveChapter(project, chapter)).map(chapter => chapter.id), continuity: project.notes.filter(note => !editableNoteKinds.includes(note.kind as typeof editableNoteKinds[number])), manuscripts: project.chapters.map(chapter => ({ id: chapter.id, summary: chapter.summary, contentHash: contentHash(chapter.content), excerpt: chapter.content.slice(0, 1200) + (chapter.content.length > 2400 ? '\n[正文中段省略]\n' : '') + chapter.content.slice(Math.max(1200, chapter.content.length - 1200)), excerpted: chapter.content.length > 2400 })) })
-    + '\n此前对话（当前小说为已采用内容，完整保留最近的待采用方案，其余为历史摘要）：\n' + JSON.stringify(history.map(value => ({ author: value === latestProposal ? value.instruction : value.instruction.slice(0, 800), authorExcerpted: value !== latestProposal && value.instruction.length > 800, response: value === latestProposal ? value.steps[0].output : parseNovelResult(value.steps[0].output).reply, adopted: value.status === 'accepted' && !value.novelChat?.undone, undone: !!value.novelChat?.undone })))
-    + '\n选用参考资料：\n' + JSON.stringify(state.references.filter(reference => project.referenceIds.includes(reference.id)).map(({ title, content }) => ({ title, content })));
+  const editable = editableContent(project);
+  const removableChapterIds = project.chapters.filter(chapter => canRemoveChapter(project, chapter)).map(chapter => chapter.id);
+  const allContinuity = project.notes.filter(note => !editableNoteKinds.includes(note.kind as typeof editableNoteKinds[number]));
+  const allReferences = state.references.filter(reference => project.referenceIds.includes(reference.id)).map(({ title, content }) => ({ title, content }));
+  const makeManuscripts = (excerptChars: number, includeSummary: boolean) => project.chapters.map(chapter => {
+    const hasExcerpt = excerptChars > 0 && chapter.content.length > 0;
+    const excerpted = chapter.content.length > excerptChars * 2;
+    const excerpt = !hasExcerpt ? '' : excerpted ? chapter.content.slice(0, excerptChars) + '\n[正文中段省略]\n' + chapter.content.slice(chapter.content.length - excerptChars) : chapter.content;
+    return { id: chapter.id, summary: includeSummary ? chapter.summary : '', contentHash: contentHash(chapter.content), excerpt, excerpted: excerpted || (!hasExcerpt && chapter.content.length > 0) };
+  });
+  const makeHistory = (items: Job[], keepLatestFull: boolean) => items.map(value => {
+    const full = keepLatestFull && value === latestProposal;
+    return {
+      author: full ? value.instruction : value.instruction.slice(0, 800),
+      authorExcerpted: !full && value.instruction.length > 800,
+      response: full ? value.steps[0].output : (() => { try { return parseNovelResult(value.steps[0].output).reply; } catch { return ''; } })(),
+      adopted: value.status === 'accepted' && !value.novelChat?.undone,
+      undone: !!value.novelChat?.undone,
+    };
+  });
+  const makeRefs = (maxCharsPerRef: number | null) => maxCharsPerRef === 0 ? [] : allReferences.map(ref => ({
+    title: ref.title,
+    content: maxCharsPerRef === null || ref.content.length <= maxCharsPerRef ? ref.content : ref.content.slice(0, maxCharsPerRef) + '\n[参考内容已省略]',
+  }));
+  const render = (opts: { excerptChars: number; includeSummary: boolean; historyCount: number; keepLatestFull: boolean; refChars: number | null; includeContinuity: boolean }) =>
+    '\n当前小说：\n' + JSON.stringify({ ...editable, removableChapterIds, continuity: opts.includeContinuity ? allContinuity : [], manuscripts: makeManuscripts(opts.excerptChars, opts.includeSummary) })
+    + '\n此前对话（当前小说为已采用内容，完整保留最近的待采用方案，其余为历史摘要）：\n' + JSON.stringify(makeHistory(opts.historyCount > 0 ? history.slice(-opts.historyCount) : [], opts.keepLatestFull))
+    + '\n选用参考资料：\n' + JSON.stringify(makeRefs(opts.refChars));
+  const opts = { excerptChars: 1200, includeSummary: true, historyCount: history.length, keepLatestFull: true, refChars: null as number | null, includeContinuity: true };
+  let output = render(opts);
+  if (budget === undefined || output.length <= budget) return output;
+  const steps: Partial<typeof opts>[] = [
+    { excerptChars: 400 },
+    { excerptChars: 150 },
+    { excerptChars: 0 },
+    { refChars: 2000 },
+    { refChars: 500 },
+    { keepLatestFull: false },
+    { refChars: 0 },
+    { historyCount: Math.min(history.length, 3) },
+    { includeSummary: false },
+    { historyCount: Math.min(history.length, 1) },
+    { historyCount: 0 },
+    { includeContinuity: false },
+  ];
+  for (const step of steps) {
+    Object.assign(opts, step);
+    output = render(opts);
+    if (output.length <= budget) return output;
+  }
+  return output;
 }
 
 // Build on a detached project so validation failures cannot partially change live data.

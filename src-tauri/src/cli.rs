@@ -660,13 +660,16 @@ pub async fn cli_request(
             .spawn()
             .map_err(|e| format!("无法启动命令 {}：{e}", request.command.trim()))?;
 
-        if let Some(mut stdin) = child.stdin.take() {
-            if let Some(input) = request.stdin {
-                let _ = stdin.write_all(input.as_bytes()).await;
-                let _ = stdin.flush().await;
-            }
-            drop(stdin);
-        }
+        let stdin_handle = child.stdin.take().map(|mut stdin| {
+            let input = request.stdin;
+            tokio::spawn(async move {
+                if let Some(input) = input {
+                    let _ = stdin.write_all(input.as_bytes()).await;
+                    let _ = stdin.flush().await;
+                }
+                drop(stdin);
+            })
+        });
 
         let mut stdout = child.stdout.take().ok_or("无法读取命令输出")?;
         let stderr_handle = child.stderr.take().map(|mut err| {
@@ -693,6 +696,9 @@ pub async fn cli_request(
                 res = stdout.read(&mut buf) => res.map_err(|e| format!("读取命令输出失败：{e}"))?,
                 _ = cancel.changed() => {
                     let _ = child.kill().await;
+                    if let Some(handle) = stdin_handle {
+                        handle.abort();
+                    }
                     if let Some(handle) = stderr_handle {
                         handle.abort();
                     }
@@ -704,6 +710,9 @@ pub async fn cli_request(
             }
             if out_bytes.len() + read_result > MAX_STDOUT_BYTES {
                 let _ = child.kill().await;
+                if let Some(handle) = stdin_handle {
+                    handle.abort();
+                }
                 if let Some(handle) = stderr_handle {
                     handle.abort();
                 }
@@ -724,6 +733,9 @@ pub async fn cli_request(
             res = child.wait() => res.map_err(|e| format!("等待命令结束失败：{e}"))?,
             _ = cancel.changed() => {
                 let _ = child.kill().await;
+                if let Some(handle) = stdin_handle {
+                    handle.abort();
+                }
                 if let Some(handle) = stderr_handle {
                     handle.abort();
                 }
@@ -731,6 +743,9 @@ pub async fn cli_request(
             }
         };
 
+        if let Some(handle) = stdin_handle {
+            let _ = handle.await;
+        }
         let stderr_bytes = if let Some(handle) = stderr_handle {
             handle.await.unwrap_or_default()
         } else {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createJob, defaultAdvanced, emptyWorkspace, newAISelection, newChapter, newProject, parseWorkspace, type Note } from './domain';
-import { acceptNovel, applyNovelResult, hasNovelChanges, novelSnapshot, parseNovelResult, recoverNovelJobs, undoNovel } from './novelAssistant';
+import { DEFAULT_NOVEL_SESSION_ID, acceptNovel, applyNovelResult, groupNovelSessions, hasNovelChanges, novelSnapshot, parseNovelResult, recoverNovelJobs, removeNovelSession, undoNovel } from './novelAssistant';
 import { buildPrompt } from './prompts';
 
 const ai = { ...newAISelection(), ...defaultAdvanced() };
@@ -234,5 +234,40 @@ describe('小说 AI 联动更新', () => {
     expect(parseWorkspace(JSON.stringify(state)).skills.some(skill => skill.id === 'builtin-revise')).toBe(true);
     project.outline = '完整总纲'.repeat(10000);
     expect(() => buildPrompt(state, next, next.steps[0], { ...ai, contextChars: 4000 })).toThrow('上下文');
+  });
+  it('按会话分组小说 AI 对话，兼容无会话标识的历史记录并支持删除指定会话', () => {
+    const { state, project, job } = setup();
+    const second = createJob(project, 'revise', ai, undefined, '第二轮调整');
+    second.novelChat = { base: novelSnapshot(project), previousJobIds: [job.id] };
+    const other = createJob(project, 'revise', ai, undefined, '新会话首条消息');
+    other.novelChat = { sessionId: 'session-2', base: novelSnapshot(project), previousJobIds: [] };
+    other.status = 'accepted';
+    state.jobs = [other, second, job];
+
+    const sessions = groupNovelSessions(state.jobs, project.id);
+    expect(sessions.map(session => session.id)).toEqual(['session-2', DEFAULT_NOVEL_SESSION_ID]);
+    expect(sessions[0].title).toBe('新会话首条消息');
+    expect(sessions[0].jobs.map(item => item.id)).toEqual([other.id]);
+    expect(sessions[1].title).toBe('按新总纲更新所有内容');
+    expect(sessions[1].jobs.map(item => item.id)).toEqual([job.id, second.id]);
+
+    expect(() => removeNovelSession(state, project.id, DEFAULT_NOVEL_SESSION_ID)).toThrow('停止');
+    removeNovelSession(state, project.id, 'session-2');
+    expect(groupNovelSessions(state.jobs, project.id).map(session => session.id)).toEqual([DEFAULT_NOVEL_SESSION_ID]);
+  });
+  it('正文摘录与参考资料较大时按上下文预算自动精简，避免阻塞发送', () => {
+    const { state, project, job } = setup();
+    project.chapters = Array.from({ length: 12 }, (_, index) => {
+      const chapter = newChapter(`第${index + 1}章`);
+      chapter.content = '正文内容'.repeat(800);
+      return chapter;
+    });
+    state.references.push({ id: 'ref-1', title: '大体积参考', source: '', kind: 'text', content: '参考资料'.repeat(4000), createdAt: project.createdAt });
+    project.referenceIds = ['ref-1'];
+    state.skills = [];
+    const prompt = buildPrompt(state, job, job.steps[0], { ...ai, contextChars: 12000 });
+    expect(prompt.system.length + prompt.user.length).toBeLessThanOrEqual(12000);
+    expect(prompt.user).toContain('第1章');
+    expect(prompt.user).toContain('沈游');
   });
 });

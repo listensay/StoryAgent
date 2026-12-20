@@ -52,13 +52,10 @@ export function MemoryPanel({ project, store, onOpenChapter }: { project: Projec
     try { store.update(s => { const current = s.projects.find(p => p.id === project.id); if (!current) throw new Error('小说已移除'); mutation(current); current.updatedAt = now(); }); return true; }
     catch (e) { store.notify(e instanceof Error ? e.message : String(e)); return false; }
   };
-  const busy = store.state.jobs.some(j => j.projectId === project.id && ['queued', 'running'].includes(j.status) && (j.kind === 'memory' || ['draft', 'continue', 'rewrite'].includes(j.kind)) && j.steps.some(s => s.chapterId === chapterId));
-  const extract = () => { try { store.launch({ kind: 'memory', projectId: project.id, chapterId }); } catch (e) { store.notify(e instanceof Error ? e.message : String(e)); } };
   const plant = payoff ? view.sources.get(payoff) : undefined;
   return <Paper component="section" className="surface memory-panel"><Stack gap="lg">
     <OptionTabs label="记忆视图" value={tab} onChange={setTab} options={tabOptions} />
-    {(tab === 'impact' || tab === 'notes') && <Group align="end"><Box className="memory-selector"><Select label={tab === 'impact' ? '修改章节' : '章节'} value={chapterId} onChange={setSelected} options={chapterOptions} placeholder="选择章节" /></Box>
-      <Button disabled={busy || !catalog.chapters.get(chapterId)?.content.trim()} onClick={extract}>{busy ? '任务进行中' : '提取本章记忆'}</Button></Group>}
+    {(tab === 'impact' || tab === 'notes') && <Box className="memory-selector"><Select label={tab === 'impact' ? '修改章节' : '章节'} value={chapterId} onChange={setSelected} options={chapterOptions} placeholder="选择章节" /></Box>}
     {tab === 'impact' && <Impact view={view} chapterId={chapterId} />}
     {tab === 'foreshadow' && <Foreshadows view={view} records={records} setPayoff={setPayoff} change={change} />}
     {tab === 'state' && <Trajectory view={view} records={records} />}

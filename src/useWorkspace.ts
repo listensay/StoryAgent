@@ -7,7 +7,7 @@ import { generate } from './ai';
 import { buildPrompt, prepareAnalysis, prepareSkillExtraction, synthesisSteps } from './prompts';
 import { generateSkillComposition, generateSkillResearch, skillSnapshot } from './skillExtraction';
 import { selectSkillResources } from './skillResources';
-import { createWritingSkillTools } from './writingSkillTools';
+import { createWritingSkillTools, inlineWritingSkills } from './writingSkillTools';
 import { readReview, reviewReport, type ReviewIssue } from './reviewData';
 import { applyReviewRevision } from './reviewRevision';
 import { archiveLegacyNotes, memoryContext } from './memory';
@@ -23,12 +23,12 @@ import { runArticleCollection, runCollection } from './collectionTask';
 import { createCreationRound, creationContextKey, finishCreationRound, newCreationDraft, parseCreationOptions, projectFromCreation, projectFromManualCreation, selectCreationOption, selectedCreationOption, setCreationDirection, type ManualNovelInput } from './novelCreation';
 import { type CreationStage } from './novelCreationData';
 import { acceptPlanning, hasPlanningChanges, parsePlanningResult, planningSnapshot } from './planning';
-import { acceptNovel, applyNovelResult, hasNovelChanges, novelBefore, novelSnapshot, parseNovelResult, recoverNovelJobs, undoNovel } from './novelAssistant';
+import { DEFAULT_NOVEL_SESSION_ID, acceptNovel, applyNovelResult, hasNovelChanges, novelBefore, novelSessionIdOf, novelSnapshot, parseNovelResult, recoverNovelJobs, undoNovel } from './novelAssistant';
 import { applySelectionPolish, selectionPolishPrompt, type PolishSelection, type TextSelection } from './selectionPolish';
 import { requireWritingReady } from './writingRequirements';
 export { parseMemory } from './jobWorkflow';
 
-type Launch = { kind: TaskKind; projectId?: string; chapterId?: string; instruction?: string; targetWords?: number; styleId?: string; sourceId?: string; sourceText?: string; sourceTitle?: string; selection?: { start: number; end: number }; training?: Job['training']; planningChat?: boolean; skillTarget?: Job['skillTarget'] };
+type Launch = { kind: TaskKind; projectId?: string; chapterId?: string; instruction?: string; targetWords?: number; styleId?: string; sourceId?: string; sourceText?: string; sourceTitle?: string; selection?: { start: number; end: number }; training?: Job['training']; planningChat?: boolean; novelSessionId?: string; skillTarget?: Job['skillTarget'] };
 export function useWorkspace() {
   const [state, setState] = useState<Workspace>(emptyWorkspace);
   const stateRef = useRef(state);
@@ -183,7 +183,7 @@ export function useWorkspace() {
             const chosen = job.skillIds ?? project?.skillIds ?? [];
             const eligible = prompt.toolSkills ?? [];
             const requiredIds = eligible.filter(skill => chosen.includes(skill.id)).map(skill => skill.id);
-            const makeTools = () => eligible.length ? createWritingSkillTools(eligible, (skillId, file) => {
+            const recordSkillRead = (skillId: string, file: Skill['files'][number]) => {
               if (signal.aborted || !writing) return;
               commit(s => {
                 const log = s.jobs.find(j => j.id === id)?.steps.find(p => p.id === step.id)?.execution?.skills;
@@ -198,7 +198,13 @@ export function useWorkspace() {
                 const contents = entry.contents ??= [], index = contents.findIndex(item => item.path === file.path);
                 if (index < 0) contents.push(file); else contents[index] = file;
               });
-            }, requiredIds) : undefined;
+            };
+            const isCli = provider!.protocol === 'cli';
+            if (isCli && eligible.length) {
+              const skillBudget = Math.min(20_000, Math.max(0, config.contextChars - prompt.system.length - prompt.user.length - 500));
+              prompt.system += inlineWritingSkills(eligible, requiredIds, skillBudget, recordSkillRead);
+            }
+            const makeTools = () => !isCli && eligible.length ? createWritingSkillTools(eligible, recordSkillRead, requiredIds) : undefined;
             try {
               const request = (feedback = '') => generate(provider!, config, prompt.system, prompt.user + feedback, signal,
                 text => { output = baseOutput + text; schedulePreview(); },
@@ -260,8 +266,10 @@ export function useWorkspace() {
       const targetId = job.steps[0].chapterId;
       if (controllers.current.has(`polish:${targetId}`)) throw new Error('请等待正文润色完成');
       requireIdleWriting(current.jobs, job.projectId, [targetId]);
-      if (options.targetWords !== undefined && (!Number.isInteger(options.targetWords) || options.targetWords < 100 || options.targetWords > 50000)) throw new Error('目标字数须为 100 至 50000');
-      job.targetWords = options.targetWords;
+      if (['draft', 'continue'].includes(job.kind)) {
+        if (options.targetWords !== undefined && (!Number.isInteger(options.targetWords) || options.targetWords < 100 || options.targetWords > 50000)) throw new Error('目标字数须为 100 至 50000');
+        job.targetWords = options.targetWords;
+      }
     }
     if (job.kind === 'prepare' && project) {
       job.preparationBase = preparationSnapshot(project);
@@ -276,7 +284,8 @@ export function useWorkspace() {
     if (job.kind === 'revise' && project) {
       if (chapterId) throw new Error('小说 AI 按整本小说调整');
       if (current.jobs.some(value => value.projectId === project.id && value.novelChat && ['queued', 'running'].includes(value.status))) throw new Error('请等待回复完成');
-      job.novelChat = { base: novelSnapshot(project), before: novelBefore(project), previousJobIds: current.jobs.filter(value => value.projectId === project.id && value.novelChat && ['ready', 'accepted'].includes(value.status)).slice(0, 6).reverse().map(value => value.id) };
+      const sessionId = options.novelSessionId || DEFAULT_NOVEL_SESSION_ID;
+      job.novelChat = { sessionId, base: novelSnapshot(project), before: novelBefore(project), previousJobIds: current.jobs.filter(value => value.projectId === project.id && value.novelChat && novelSessionIdOf(value) === sessionId && ['ready', 'accepted'].includes(value.status)).slice(0, 6).reverse().map(value => value.id) };
       buildPrompt(current, job, job.steps[0], config);
     }
     if (job.kind === 'train') {
@@ -407,11 +416,27 @@ export function useWorkspace() {
     try {
       await saveWorkspace(current);
       if (stateRef.current === current) setSaveStatus('已保存');
+      notify('已保存');
+    } catch (error) { setSaveStatus('保存失败'); notify(`保存失败：${error instanceof Error ? error.message : String(error)}`); }
+    finally { savingChapters.current.delete(key); }
+  }, [notify]);
+  const publishChapter = useCallback(async (projectId: string, chapterId: string) => {
+    const key = `${projectId}:${chapterId}`;
+    if (savingChapters.current.has(key)) return;
+    const current = stateRef.current;
+    const chapter = current.projects.find(project => project.id === projectId)?.chapters.find(chapter => chapter.id === chapterId);
+    if (!chapter) { notify('章节已移除'); return; }
+    if (restarting.current) { notify('正在更新软件'); return; }
+    savingChapters.current.add(key);
+    setSaveStatus('保存中');
+    try {
+      await saveWorkspace(current);
+      if (stateRef.current === current) setSaveStatus('已保存');
       const latest = stateRef.current;
       const project = latest.projects.find(project => project.id === projectId);
       const savedChapter = project?.chapters.find(chapter => chapter.id === chapterId);
       if (!project || !savedChapter || savedChapter.content !== chapter.content || !needsMemory(latest, project, savedChapter)) { notify('已保存'); return; }
-      try { launch({ kind: 'memory', projectId, chapterId }); }
+      try { launch({ kind: 'memory', projectId, chapterId }); notify('已发布，正在提取记忆'); }
       catch (error) { notify(`正文已保存，记忆提取失败：${error instanceof Error ? error.message : String(error)}`); }
     } catch (error) { setSaveStatus('保存失败'); notify(`保存失败：${error instanceof Error ? error.message : String(error)}`); }
     finally { savingChapters.current.delete(key); }
@@ -673,7 +698,7 @@ export function useWorkspace() {
     return true;
   }, [canUpdate]);
   const cancelUpdate = useCallback(() => { restarting.current = false; setQueueTick(tick => tick + 1); }, []);
-  return { state, stateRef, loaded, saveStatus, loadError, message, messageId, notify, update, rememberPosition, setAISelection, launch, suggestRevisionRules, recheckIssue, applyReviewIssue, polishChapter, cancelPolish, polishingChapters, saveChapter, reextractSkill, startNovelCreation, discardNovelCreation, generateNovelOptions, selectNovelOption, advanceNovelCreation, backNovelCreation, finishNovelCreation, createManualNovel, collect, collectArticles, scoreTraining, generateTrainingFeedback, continueTraining, stop, resumeJob, accept, undoNovelAdjustment, replace, canUpdate, prepareUpdate, cancelUpdate };
+  return { state, stateRef, loaded, saveStatus, loadError, message, messageId, notify, update, rememberPosition, setAISelection, launch, suggestRevisionRules, recheckIssue, applyReviewIssue, polishChapter, cancelPolish, polishingChapters, saveChapter, publishChapter, reextractSkill, startNovelCreation, discardNovelCreation, generateNovelOptions, selectNovelOption, advanceNovelCreation, backNovelCreation, finishNovelCreation, createManualNovel, collect, collectArticles, scoreTraining, generateTrainingFeedback, continueTraining, stop, resumeJob, accept, undoNovelAdjustment, replace, canUpdate, prepareUpdate, cancelUpdate };
 }
 export type Store = ReturnType<typeof useWorkspace>;
 export type { Job };
